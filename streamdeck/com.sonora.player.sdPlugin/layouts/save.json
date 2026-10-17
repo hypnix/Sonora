@@ -1,0 +1,67 @@
+{
+  "id": "com.sonora.player.layouts.save",
+  "items": [
+    {
+      "key": "cover",
+      "type": "pixmap",
+      "rect": [
+        8,
+        14,
+        72,
+        72
+      ],
+      "value": "imgs/keys/nowplaying.png"
+    },
+    {
+      "key": "label",
+      "type": "text",
+      "rect": [
+        88,
+        12,
+        106,
+        18
+      ],
+      "value": "Add to",
+      "font": {
+        "size": 12,
+        "weight": 600
+      },
+      "alignment": "left",
+      "color": "#8D93A3"
+    },
+    {
+      "key": "name",
+      "type": "text",
+      "rect": [
+        88,
+        32,
+        106,
+        24
+      ],
+      "value": "",
+      "font": {
+        "size": 16,
+        "weight": 700
+      },
+      "alignment": "left",
+      "text-overflow": "ellipsis"
+    },
+    {
+      "key": "status",
+      "type": "text",
+      "rect": [
+        88,
+        62,
+        106,
+        20
+      ],
+      "value": "",
+      "font": {
+        "size": 12,
+        "weight": 600
+      },
+      "alignment": "left",
+      "color": "#FFC157"
+    }
+  ]
+}

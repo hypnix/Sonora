@@ -1,0 +1,174 @@
+# Sonora
+
+<img src="static/logo.svg" alt="Sonora logo" width="120">
+
+Sonora is a desktop music player for Windows that plays your **Spotify playlists** (and anything on **YouTube**)
+through YouTube: no Spotify ads, no Spotify account needed, and an audio-only mode with no YouTube ads either.
+It runs entirely on your own PC.
+
+**Highlights:** gapless audio-only playback with crossfade and beat matching, an equalizer and volume leveling,
+synced lyrics, smart shuffle, endless radio, DJ-style tempo ordering, your own "Wrapped" listening stats,
+downloads with tags and cover art, a mini player, taskbar buttons, Discord status and a Stream Deck plugin.
+
+> Sonora is a personal project. Audio-only mode and downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp) to play
+> YouTube audio outside YouTube's own player, which YouTube's terms of service don't allow. Use it for your own
+> listening, and respect artists' rights.
+
+---
+
+## Install
+
+**You need:** Windows 10 or 11, and [Python 3.10 or newer](https://www.python.org/downloads/) (tick **"Add
+python.exe to PATH"** when installing it).
+
+1. Download this repository (green **Code** button › **Download ZIP**, then unzip it), or `git clone` it.
+2. Double-click **`Install Sonora.bat`**. It installs the packages Sonora needs (`requirements.txt`: yt-dlp, deno,
+   mutagen, pywebview) and puts **Sonora** shortcuts on your Desktop and in the Start menu.
+3. Open **Sonora**. Pin it to the taskbar from the Start menu if you like.
+
+Keep the folder where it is after installing: the shortcuts point at it. (Moved it? Run the installer again.)
+
+## Run
+- **Desktop app** (the Sonora shortcut, or `pythonw app.py`): its own window with no console. Closing the window
+  stops everything. It updates its audio tools once a day in the background (YouTube changes often, and yt-dlp
+  updates keep playback working); updates apply the next time it opens. The window remembers its size.
+- **Browser version:** double-click `Start Sonora.bat` (or run `python server.py`) and it opens
+  http://localhost:8765. The app and the browser version share your queue, playlists and settings.
+
+Opening Sonora while it's already open just brings the window to the front.
+
+## Using Sonora
+
+### Your music
+- **Your Spotify** (left): your profile's public playlists. Click one to open it, ＋ to add it to the queue.
+  - **⟳ Sync** fills and updates the list. Spotify no longer lets apps read profiles, so the first time it shows a
+    **Sync** button to drag to your bookmarks bar. After that: open your Spotify profile › Public playlists ›
+    Show all › click the bookmark. You can also paste playlist links there.
+  - **Add YouTube (or any) songs to a Spotify playlist:** they're kept on this PC and play after Spotify's songs.
+    Changes you make on Spotify still come through; your added songs stay (they don't appear in the Spotify app).
+  - ✎ shows the songs you added (remove or reorder them) and has **Hide from list**.
+- **Saved playlists:** your own playlists, stored on this PC. **Save** (above the queue) saves the queue as a
+  playlist (or updates the one you loaded it from); ✎ **Edit** renames, reorders, removes songs or deletes it.
+- **Your library** filters: **All / Pinned / Saved / Spotify / Recent**, 🔍 to find a playlist, ＋ for a new playlist
+  or to paste a list of songs. Hover a playlist for ＋ (add to queue) and ⋯ (Pin, Edit, Download, Remove).
+  📌 **Pinned** playlists sit at the top and come first in "Add to playlist".
+- **Playlist panel:** clicking a playlist opens it in the middle with **Play**, **Smart shuffle**, add to queue, add
+  to playlist, edit and download, plus a search box and **Sort** (playlist order, date added newest / oldest first,
+  title, artist, album, duration shortest / longest). Hover a song for play next, add to queue or add to a playlist.
+  ⤡ (or Esc) tucks it into a small header above the queue.
+- **Search** (left): an artist, song or vibe ("lil uzi leaks", "2000s throwback") searches YouTube; play or queue
+  results, add them to playlists, or **Start radio**. Paste a Spotify or YouTube / YouTube Music link (playlist,
+  album or song) to open it, or press Ctrl+V anywhere with a link copied. **Have a list of songs? Paste it here**
+  turns lines of `Artist - Song` into a playlist.
+
+### Playing
+- **Queue** (right): drag to reorder, hover for play next or remove, search it with `/`. **Sort** (arrows) has the same
+  orders as playlists, plus **DJ order (tempo flow)**: rearranges the next 40 songs so the tempo flows smoothly from
+  song to song like a DJ set (each song's tempo is worked out once, about 30 s for 40 new songs, then remembered).
+- **Smart shuffle** mixes the songs still to come, favouring ones you haven't heard lately and pushing back ones you
+  keep skipping, never the same artist twice in a row. **Repeat** cycles off › whole queue › this song.
+- **Radio** (switch at the bottom of the queue): when the queue runs out, adds similar songs from YouTube's mixes of
+  what you've been playing, spread across artists. Skip one within 30 seconds and radio steers away from that artist.
+  **Song radio** (radio icon on a song) plays that song and 15 like it.
+- **Wrong song?** (under the song playing) swaps to the next-best YouTube match and remembers it.
+- **Audio / video switch** (bottom right, or `V`): audio only (no YouTube ads, no gaps, keeps playing in the
+  background) or the YouTube video. In video mode Sonora shows the official music video when there is one; if
+  YouTube won't let a video play outside youtube.com, it plays that song's audio instead.
+- **Volume:** up to **150%** with video off, to boost quiet uploads (YouTube's player stops at 100%). ↑/↓ = ±5%,
+  M = mute, or scroll over it.
+- **Keys:** Space play/pause · Shift+→ / Shift+← next/previous · ↑/↓ volume · M mute · R repeat · V video ·
+  F full screen · L lyrics · `/` search the queue. Media keys work too.
+
+### Sound (Audio adjuster, 🎚 next to the volume; video off only)
+- **Equalizer:** presets (Bass boost, Vocals, Treble…) and a 6-band curve you drag.
+- **Crossfade:** songs blend over 0–12 seconds.
+  - **Match the beat:** the crossfade starts on a beat and the next song comes in on its first beat, in step. If the
+    tempos are within 7% (or half / double time), the new song is sped up or slowed to match (pitch unchanged) and
+    eases back afterwards; otherwise the overlap is kept to 2 bars. Songs without a steady beat get a plain crossfade.
+- **Even out volume:** measures each song's loudness and turns it up or down (up to ±9 dB) so everything plays at
+  the same level. It ignores quiet intros and your own volume, and remembers each song.
+
+### Looking at it
+- **Full screen** (`F`, or click the cover): huge cover, title, current lyric line, visualizer and a song-coloured
+  background. Controls and the cursor hide after 3 seconds; F or Esc exits.
+- **Lyrics** (`L`, or the lyrics button in the player bar): time-synced lyrics; the line being sung lights up and
+  stays centred, click a line to jump there. From [LRCLIB](https://lrclib.net) (free and open).
+- **Look** (🎨): **Match colours to the song** (the page takes on each cover's colours), **Visualizer** (bars, wave
+  or off) and **Show on Discord**.
+- **Mini player** (picture-in-picture button): a small always-on-top window with the cover, shuffle / previous /
+  play-pause / next / repeat, add to playlist, volume (point at the speaker for a slider, click to mute) and a
+  progress bar to click. Drag it by the cover or title; it remembers where you put it.
+- **Taskbar:** hover Sonora's taskbar icon for Previous / Play-Pause / Next under the preview.
+
+### Your Wrapped (chart icon next to the logo)
+Hours listened, songs played, streaks, top artists and songs, when you listen and what you skip, for the last
+7 days, 30 days, this year or all time. **Save as playlist** saves your 50 most played songs for that range (saving
+again updates it). **Home** (click the logo) has Pick up where you left off, Smart shuffle everything, Rediscover
+and your artists this week.
+
+### Downloads
+The download icons (on playlists, songs and the queue) save songs as `.m4a` files with title, artist, album and cover
+art to `Music\Sonora\<playlist>`, plus a playlist file. Songs you already have are skipped. Progress is under the
+download icon next to the logo.
+
+### Discord status
+Look › **Show on Discord** puts "Listening to <song>" on your Discord profile with the artist, cover and a time
+bar, and clears it when you pause. It talks only to the Discord app on this PC, so Discord has to be open.
+One-time setup, because Discord shows the status under an "application" you own: at
+https://discord.com/developers/applications click **New Application**, name it **Sonora** (optionally upload
+`branding/sonora-discord-1024.png` as its icon), copy the **Application ID**, and paste it into the box under the
+switch in Look.
+
+### Stream Deck
+The `streamdeck/` folder is a separate Stream Deck plugin (made for the Stream Deck+): keys for play / pause, next,
+previous, shuffle, repeat, now playing, add to playlist and opening Sonora, and dials for volume, seeking, tracks,
+a live visualizer and saving to a playlist. See [streamdeck/README.md](streamdeck/README.md).
+
+## Privacy and security
+- **Everything stays on your PC.** Sonora's server listens only on `127.0.0.1` (other devices can't reach it). It
+  answers only requests addressed to `localhost` / `127.0.0.1`, and refuses requests that web pages from other sites
+  send to it, so a website you visit can't read your library or control Sonora. Programs on your own PC (like the
+  Stream Deck plugin) can use it.
+- **What goes out:** playlist links to Spotify's public web pages (to read public playlists), song searches and
+  audio to YouTube, song title / artist / album / length to LRCLIB for lyrics, and the song playing to the Discord
+  app on your PC if you turn that on. No accounts, keys or tracking.
+- **Your data** lives in `%LOCALAPPDATA%\Sonora` (not in this folder, and not synced by OneDrive):
+
+| File | What it is |
+|---|---|
+| `queue_state.json` | your queue and position |
+| `playlists.json` | your saved playlists |
+| `profile.json` | your Spotify playlist list |
+| `library.json` | pinned playlists, recent links, songs you added to Spotify playlists |
+| `browser_settings.json` | settings shared by the app and the browser version |
+| `yt_cache.json` | YouTube matches and your "Wrong song?" picks |
+| `listens.jsonl` | listening history for Wrapped (clear it from the Wrapped screen) |
+| `lyrics_cache.json` | lyrics already looked up |
+| `discord.json` | your Discord application ID |
+| `cache/` | copies of Spotify playlists, so they open instantly (re-checked at most every 10 minutes) |
+| `webview/`, `window.json`, `sonora.log` | the desktop app's browser storage, window size / mini player spot, error log |
+
+Delete the folder to start fresh.
+
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `app.py` | the desktop app: runs the server and shows Sonora in its own window (pywebview), plus the mini player |
+| `server.py` | the local server: Spotify playlists, YouTube matching and audio, downloads, radio, lyrics, stats |
+| `static/index.html` | the whole interface (one page, plain HTML / CSS / JavaScript) |
+| `static/mini.html` | the mini player |
+| `taskbar.py`, `taskbar/` | the taskbar preview buttons |
+| `discord_status.py` | Discord status (through the Discord app's local connection) |
+| `Install Sonora.bat` | installs the packages and makes the shortcuts |
+| `Start Sonora.bat` | the browser version |
+| `streamdeck/` | the Stream Deck plugin |
+| `branding/` | logos and icons |
+
+## Notes
+- Spotify playlists have to be public. Sonora loads up to Spotify's 10,000-song maximum; a first load of a
+  6,000-song playlist takes about 7 seconds, then it's instant.
+- Only one window controls the queue at a time; if you open a second one, the older one asks you to reload.
+- If audio stops working, close Sonora and run `Start Sonora.bat` once (it updates yt-dlp right away).
+- Sonora is Windows-only (the desktop window, taskbar buttons and data folder use Windows features). The browser
+  version's core may run elsewhere, but it isn't tested.

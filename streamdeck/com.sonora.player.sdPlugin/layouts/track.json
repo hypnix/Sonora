@@ -1,0 +1,87 @@
+{
+  "id": "com.sonora.player.layouts.track",
+  "items": [
+    {
+      "key": "cover",
+      "type": "pixmap",
+      "rect": [
+        8,
+        14,
+        72,
+        72
+      ],
+      "value": "imgs/keys/nowplaying.png"
+    },
+    {
+      "key": "title",
+      "type": "text",
+      "rect": [
+        88,
+        16,
+        106,
+        24
+      ],
+      "value": "Sonora",
+      "font": {
+        "size": 16,
+        "weight": 600
+      },
+      "alignment": "left",
+      "text-overflow": "ellipsis"
+    },
+    {
+      "key": "artist",
+      "type": "text",
+      "rect": [
+        88,
+        42,
+        106,
+        20
+      ],
+      "value": "",
+      "font": {
+        "size": 13,
+        "weight": 400
+      },
+      "alignment": "left",
+      "color": "#B9BCC7",
+      "text-overflow": "ellipsis"
+    },
+    {
+      "key": "status",
+      "type": "text",
+      "rect": [
+        88,
+        62,
+        106,
+        18
+      ],
+      "value": "",
+      "font": {
+        "size": 12,
+        "weight": 600
+      },
+      "alignment": "left",
+      "color": "#FF5E7E"
+    },
+    {
+      "key": "progress",
+      "type": "bar",
+      "rect": [
+        88,
+        84,
+        104,
+        6
+      ],
+      "subtype": 4,
+      "border_w": 0,
+      "value": 0,
+      "range": {
+        "min": 0,
+        "max": 100
+      },
+      "bar_bg_c": "#33363F",
+      "bar_fill_c": "0:#B23CFF,0.55:#FF5E7E,1:#FFC157"
+    }
+  ]
+}

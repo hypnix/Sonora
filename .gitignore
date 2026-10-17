@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+
+# Logs and temporary files (Sonora keeps its data in %LOCALAPPDATA%\Sonora, outside this folder)
+*.log
+*.tmp
+*.part
+streamdeck/com.sonora.player.sdPlugin/logs/
+
+# Old data files that very early versions kept next to server.py
+yt_cache.json
+queue_state.json
+playlists.json
+profile.json
+library.json
+listens.jsonl
+cache/
+
+# Logo explorations for an earlier name
+branding/melo-*

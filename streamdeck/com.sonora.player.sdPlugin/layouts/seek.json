@@ -1,0 +1,69 @@
+{
+  "id": "com.sonora.player.layouts.seek",
+  "items": [
+    {
+      "key": "cover",
+      "type": "pixmap",
+      "rect": [
+        8,
+        8,
+        58,
+        58
+      ],
+      "value": "imgs/keys/nowplaying.png"
+    },
+    {
+      "key": "title",
+      "type": "text",
+      "rect": [
+        74,
+        10,
+        120,
+        22
+      ],
+      "value": "Sonora",
+      "font": {
+        "size": 15,
+        "weight": 600
+      },
+      "alignment": "left",
+      "text-overflow": "ellipsis"
+    },
+    {
+      "key": "time",
+      "type": "text",
+      "rect": [
+        74,
+        36,
+        120,
+        22
+      ],
+      "value": "",
+      "font": {
+        "size": 14,
+        "weight": 600
+      },
+      "alignment": "left",
+      "color": "#FFC157"
+    },
+    {
+      "key": "progress",
+      "type": "bar",
+      "rect": [
+        8,
+        76,
+        184,
+        14
+      ],
+      "subtype": 4,
+      "border_w": 0,
+      "value": 0,
+      "range": {
+        "min": 0,
+        "max": 100
+      },
+      "bar_bg_c": "#33363F",
+      "bar_fill_c": "0:#B23CFF,0.55:#FF5E7E,1:#FFC157"
+    }
+  ]
+}

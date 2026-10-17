@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sonora mini</title>
+<link rel="icon" href="/logo.svg">
+<!-- The mini player: a small always-on-top window. It shows and controls whatever the main Sonora window is
+     playing, through the same doorway the Stream Deck uses (/api/nowplaying and /api/control). -->
+<style>
+  :root { --accent: #FF5E7E; --text: #F4F5F8; --dim: rgba(244,245,248,.62); --bg: #0d0e12; --panel: #17181e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font: 13px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; user-select: none; }
+  .bg { position: fixed; inset: -30px; background: center/cover no-repeat; filter: blur(26px) saturate(1.3) brightness(.45); }
+  .shade { position: fixed; inset: 0; background: linear-gradient(90deg, rgba(13,14,18,.55), rgba(13,14,18,.82)); }
+  .top { position: relative; display: flex; align-items: center; gap: 12px; height: var(--top-h, 100vh); padding: 0 12px 6px; }
+  .art { width: 72px; height: 72px; border-radius: 8px; flex: none; background: rgba(255,255,255,.08) center/cover no-repeat;
+    box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+  .info { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
+  .ti { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 50px; }
+  .ar { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; padding-right: 50px; }
+  .ctl { position: relative; display: flex; align-items: center; gap: 0; margin-top: 6px; }
+  button { appearance: none; border: 0; background: none; color: var(--text); padding: 0; cursor: pointer;
+    display: grid; place-items: center; border-radius: 50%; font: inherit; }
+  button:hover { background: rgba(255,255,255,.1); }
+  .ctl button { width: 28px; height: 28px; flex: none; }
+  .ctl .opt { color: var(--dim); }
+  .ctl .opt:hover { color: var(--text); }
+  .ctl .opt.on { color: var(--accent); }
+  .ctl .opt.on::after { content: ""; position: absolute; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); transform: translateY(12px); }
+  .ctl .opt { position: relative; }
+  .ctl .play { width: 32px; height: 32px; background: var(--text); color: #111; margin: 0 3px; }
+  .ctl .play:hover { background: #fff; transform: scale(1.05); }
+  .ctl .spacer { flex: 1; }
+  .ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .solid { fill: currentColor; stroke: none; }
+  .play .ico { width: 14px; height: 14px; }
+  .flash { animation: flash .6s; }
+  @keyframes flash { 30% { color: var(--accent); transform: scale(1.18); } }
+  /* Volume: the speaker mutes when pressed; point at it and a slider slides out to its left */
+  .vol { position: relative; display: flex; align-items: center; }
+  .vol .slide { position: absolute; right: 26px; top: 50%; transform: translateY(-50%); width: 0; overflow: hidden; height: 28px;
+    display: flex; align-items: center; background: rgba(23,24,30,.92); border-radius: 14px 0 0 14px; transition: width .18s ease; }
+  .vol:hover .slide, .vol.drag .slide { width: 104px; padding: 0 6px 0 12px; }
+  .vol input { -webkit-appearance: none; appearance: none; width: 86px; height: 16px; margin: 0; background: none; cursor: pointer; }
+  .vol input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+    background: linear-gradient(90deg, #B23CFF, var(--accent) var(--fill, 50%), rgba(255,255,255,.18) var(--fill, 50%)); }
+  .vol input::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  .vol .pct { position: absolute; right: 0; top: -15px; font-size: 10px; color: var(--dim); opacity: 0; transition: opacity .15s; pointer-events: none; }
+  .vol:hover .pct { opacity: 1; }
+  .corner { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; z-index: 3; }
+  .corner button { width: 24px; height: 24px; color: var(--dim); }
+  .corner button:hover { color: var(--text); }
+  .corner .ico { width: 13px; height: 13px; stroke-width: 2.2; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.12); cursor: pointer; z-index: 2; }
+  .bar:hover { height: 6px; }
+  .fill { height: 100%; width: 0; background: linear-gradient(90deg, #B23CFF, var(--accent) 55%, #FFC157); }
+  .empty .ctl, .empty .bar { opacity: .35; pointer-events: none; }
+  /* Add to playlist: a list below the player (the window grows to fit it) */
+  .pick { position: absolute; left: 0; right: 0; top: var(--top-h, 104px); bottom: 0; display: none; flex-direction: column; background: var(--panel); }
+  .picking .pick { display: flex; }
+  .pick input { margin: 8px 10px 4px; padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12);
+    background: rgba(255,255,255,.06); color: inherit; font: inherit; outline: none; }
+  .pick input:focus { border-color: var(--accent); }
+  .pick ul { list-style: none; margin: 0; padding: 2px 6px 8px; overflow-y: auto; flex: 1; }
+  .pick li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+  .pick li:hover { background: rgba(255,255,255,.08); }
+  .pick li .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pick li .tag { color: var(--dim); font-size: 11px; }
+  .pick .none { color: var(--dim); padding: 10px 8px; }
+  .msg { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: rgba(23,24,30,.95); padding: 5px 12px;
+    border-radius: 999px; font-size: 12px; white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis;
+    opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 4; }
+  .msg.show { opacity: 1; }
+  .picking .msg { bottom: auto; top: calc(var(--top-h, 104px) - 28px); }
+  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius: 4px; }
+</style>
+</head>
+<body class="empty">
+<div class="bg" id="bg"></div><div class="shade"></div>
+<div class="top" id="top">
+  <div class="art pywebview-drag-region" id="art"></div>
+  <div class="info">
+    <div class="ti pywebview-drag-region" id="ti">Nothing playing</div>
+    <div class="ar pywebview-drag-region" id="ar">Open Sonora and pick a song</div>
+    <div class="ctl">
+      <button class="opt" id="shuffle" title="Smart shuffle" aria-label="Smart shuffle"><svg class="ico" viewBox="0 0 24 24"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg></button>
+      <button id="prev" title="Previous" aria-label="Previous"><svg class="ico" viewBox="0 0 24 24"><path class="solid" d="M19 20 9 12l10-8z"/><path d="M5 19V5"/></svg></button>
+      <button class="play" id="play" title="Play/Pause" aria-label="Play/Pause"></button>
+      <button id="next" title="Next" aria-label="Next"><svg class="ico" viewBox="0 0 24 24"><path class="solid" d="m5 4 10 8-10 8z"/><path d="M19 5v14"/></svg></button>
+      <button class="opt" id="repeat" title="Repeat" aria-label="Repeat"></button>
+      <span class="spacer"></span>
+      <button class="opt" id="add" title="Add to playlist" aria-label="Add to playlist"><svg class="ico" viewBox="0 0 24 24"><path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"/></svg></button>
+      <div class="vol" id="vol">
+        <div class="slide"><input type="range" id="volume" min="0" max="150" step="1" aria-label="Volume"></div>
+        <button class="opt" id="mute" title="Mute" aria-label="Mute"></button>
+        <span class="pct" id="pct"></span>
+      </div>
+    </div>
+  </div>
+  <div class="bar" id="bar" title="Click to jump"><div class="fill" id="fill"></div></div>
+</div>
+<div class="corner">
+  <button id="expand" title="Back to Sonora" aria-label="Back to Sonora"><svg class="ico" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+  <button id="close" title="Close the mini player" aria-label="Close"><svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+</div>
+<div class="pick" id="pick">
+  <input id="find" placeholder="Add to which playlist?" autocomplete="off" spellcheck="false">
+  <ul id="plList"></ul>
+</div>
+<div class="msg" id="msg"></div>
+<script>
+const $ = id => document.getElementById(id);
+const IN_APP = new URLSearchParams(location.search).has('app');
+const ICO = (d, extra = '') => `<svg class="ico" viewBox="0 0 24 24">${d}${extra}</svg>`;
+const PLAY = ICO('<path class="solid" d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/>');
+const PAUSE = ICO('<rect class="solid" x="5" y="4" width="5" height="16" rx="1.5"/><rect class="solid" x="14" y="4" width="5" height="16" rx="1.5"/>');
+const REPEAT = '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>';
+const SPEAKER = '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.41 7.59A1.4 1.4 0 0 1 5.42 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.42a1.4 1.4 0 0 1 .99.41l3.39 3.39a.7.7 0 0 0 1.2-.5z"/>';
+let np = {}, at = 0, lastArt = '', volDrag = false, volHold = 0, msgTimer = 0;
+
+const send = (action, value) => fetch('/api/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(value === undefined ? { action } : { action, value }) }).catch(() => {});
+const say = text => { $('msg').textContent = text; $('msg').classList.add('show'); clearTimeout(msgTimer); msgTimer = setTimeout(() => $('msg').classList.remove('show'), 2200); };
+const flash = el => { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); };
+
+function render() {
+  const has = !!(np.open && np.title);
+  document.body.classList.toggle('empty', !has);
+  $('ti').textContent = has ? np.title : np.open === false ? 'Sonora is closed' : 'Nothing playing';
+  $('ar').textContent = has ? (np.artist || '') : 'Open Sonora and pick a song';
+  $('play').innerHTML = np.playing ? PAUSE : PLAY;
+  const rep = np.repeat || 'off';
+  $('repeat').innerHTML = ICO(REPEAT, rep === 'one' ? '<text x="12" y="15.2" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">1</text>' : '');
+  $('repeat').classList.toggle('on', rep !== 'off');
+  $('repeat').title = { off: 'Repeat: off', all: 'Repeat: the queue', one: 'Repeat: this song' }[rep];
+  const v = np.volume ?? 80;
+  $('mute').innerHTML = ICO(SPEAKER, v === 0 ? '<path d="m22 9-6 6M16 9l6 6"/>' : v < 50 ? '<path d="M16 9a5 5 0 0 1 0 6"/>' : '<path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/>');
+  $('mute').title = v === 0 ? 'Unmute' : 'Mute';
+  const max = np.volumeMax || 100;   // 150% with Video off (Sonora boosts it), 100% with video
+  if (+$('volume').max !== max) $('volume').max = max;
+  if (!volDrag && Date.now() > volHold) $('volume').value = Math.min(v, max);
+  showVol();
+  const art = has ? (np.image || '') : '';
+  if (art !== lastArt) {
+    lastArt = art;
+    const css = art ? `url("${art.replace(/["\\\n\r()]/g, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'))}")` : '';
+    $('art').style.backgroundImage = css; $('bg').style.backgroundImage = css;
+  }
+  document.title = has ? `${np.title} · ${np.artist || ''}` : 'Sonora mini';
+}
+function showVol() {
+  const v = +$('volume').value;
+  $('pct').textContent = v + '%';
+  $('volume').style.setProperty('--fill', (v / +$('volume').max * 100).toFixed(1) + '%');
+}
+function position() { return Math.min(np.duration || 0, (np.position || 0) + (np.playing ? (Date.now() - at) / 1000 : 0)); }
+function tick() {
+  $('fill').style.width = np.duration ? (100 * position() / np.duration).toFixed(2) + '%' : '0';
+  requestAnimationFrame(tick);
+}
+async function poll() {
+  try {
+    const r = await fetch('/api/nowplaying', { cache: 'no-store' });
+    np = await r.json(); at = Date.now(); render();
+  } catch { np = { open: false }; render(); }
+  setTimeout(poll, document.hidden ? 2000 : 600);
+}
+
+$('play').onclick = () => { np.playing = !np.playing; np.position = position(); at = Date.now(); render(); send('playpause'); };
+$('next').onclick = () => send('next');
+$('prev').onclick = () => send('prev');
+$('shuffle').onclick = () => { flash($('shuffle')); send('shuffle'); say('Shuffled what’s coming up'); };
+$('repeat').onclick = () => { np.repeat = { off: 'all', all: 'one', one: 'off' }[np.repeat || 'off']; render(); send('repeat'); };
+$('mute').onclick = () => { send('mute'); };
+$('volume').addEventListener('input', e => {
+  volDrag = true; $('vol').classList.add('drag'); showVol();
+  send('volume', +e.target.value);
+});
+$('volume').addEventListener('change', () => { volDrag = false; volHold = Date.now() + 1200; $('vol').classList.remove('drag'); });
+$('vol').addEventListener('wheel', e => {   // scroll on the speaker to nudge the volume
+  e.preventDefault();
+  const v = Math.max(0, Math.min(+$('volume').max, (+$('volume').value) + (e.deltaY < 0 ? 5 : -5)));
+  $('volume').value = v; volHold = Date.now() + 1200; render(); send('volume', v);
+}, { passive: false });
+$('bar').onclick = e => {
+  if (!np.duration) return;
+  const s = Math.round(np.duration * e.clientX / innerWidth);
+  np.position = s; at = Date.now(); send('seekto', s);
+};
+$('expand').onclick = () => {
+  fetch('/api/focus', { method: 'POST', body: '{}' }).catch(() => {});
+  try { (window.top.opener || window.opener)?.focus(); } catch {}
+};
+$('close').onclick = () => {
+  if (IN_APP) fetch('/api/mini', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"open":false}' });
+  else window.top.close();
+};
+
+// ---- Add to playlist: pinned first, then your saved playlists, then your Spotify ones (same order as the Stream Deck) ----
+let playlists = [];
+async function loadPlaylists() {
+  const get = p => fetch(p, { cache: 'no-store' }).then(r => r.json());
+  const [saved, profile, lib] = await Promise.all([get('/api/playlists'), get('/api/profile'), get('/api/library')]);
+  const pins = lib.pins || [], sid = u => ((u || '').match(/(playlist|album)[/:]([A-Za-z0-9]{22})/) || [])[2];
+  const list = [
+    ...saved.map(p => ({ target: 'saved:' + p.id, name: p.name, pin: pins.includes(p.id), tag: 'Saved' })),
+    ...(profile.playlists || []).map(p => ({ target: 'spotify:' + p.url, name: p.name, pin: pins.some(k => sid(k) && sid(k) === sid(p.url)), tag: 'Spotify' })),
+    ...(lib.recent || []).filter(r => /spotify/.test(r.url) && sid(r.url) && !(profile.playlists || []).some(p => sid(p.url) === sid(r.url)))
+      .map(r => ({ target: 'spotify:' + r.url, name: r.name, pin: pins.includes(r.url), tag: 'Spotify' })),
+  ];
+  playlists = [...list.filter(p => p.pin), ...list.filter(p => !p.pin)];
+}
+function renderPicker() {
+  const q = $('find').value.trim().toLowerCase();
+  const rows = playlists.filter(p => !q || p.name.toLowerCase().includes(q));
+  $('plList').innerHTML = rows.length ? rows.map((p, i) => `<li data-i="${playlists.indexOf(p)}"><span class="nm"></span><span class="tag">${p.pin ? '📌 ' : ''}${p.tag}</span></li>`).join('')
+    : `<div class="none">${playlists.length ? 'No playlist matches that' : 'No playlists yet'}</div>`;
+  $('plList').querySelectorAll('li').forEach(li => { li.querySelector('.nm').textContent = playlists[li.dataset.i].name; });
+}
+function fitTop() {
+  if (!document.body.classList.contains('picking')) document.documentElement.style.setProperty('--top-h', innerHeight + 'px');
+}
+addEventListener('resize', fitTop); fitTop();
+function resizeMini(tall) {
+  if (IN_APP) return fetch('/api/mini', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ size: tall ? 'tall' : 'short' }) }).catch(() => {});
+  try { window.top.resizeTo(window.top.outerWidth, (tall ? 320 : 104) + (window.top.outerHeight - window.top.innerHeight)); } catch {}
+}
+async function openPicker() {
+  if (document.body.classList.contains('picking')) return closePicker();
+  document.body.classList.add('picking'); $('add').classList.add('on');
+  resizeMini(true);
+  $('find').value = ''; $('plList').innerHTML = '<div class="none">Loading…</div>';
+  try { await loadPlaylists(); } catch { playlists = []; }
+  renderPicker(); $('find').focus();
+}
+function closePicker() {
+  document.body.classList.remove('picking'); $('add').classList.remove('on');
+  resizeMini(false);
+}
+$('add').onclick = openPicker;
+$('find').addEventListener('input', renderPicker);
+$('find').addEventListener('keydown', e => {
+  if (e.key === 'Escape') closePicker();
+  if (e.key === 'Enter') $('plList').querySelector('li')?.click();
+});
+$('plList').addEventListener('click', async e => {
+  const li = e.target.closest('li'); if (!li) return;
+  const p = playlists[li.dataset.i], before = np.lastSave?.at || 0;
+  closePicker();
+  await send('savesong', p.target);
+  for (let i = 0; i < 20; i++) {   // Sonora reports how it went (added / already there / error)
+    await new Promise(r => setTimeout(r, 300));
+    const s = (await fetch('/api/nowplaying', { cache: 'no-store' }).then(r => r.json()).catch(() => ({}))).lastSave;
+    if (s && s.at > before) {
+      return say(s.result === 'added' ? `Added to ${s.name}` : s.result === 'already' ? `Already in ${s.name}` : 'Couldn’t add it');
+    }
+  }
+  say(`Added to ${p.name}`);
+});
+
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === ' ') { e.preventDefault(); $('play').click(); }
+  if (e.key === 'ArrowRight' && e.shiftKey) send('next');
+  if (e.key === 'ArrowLeft' && e.shiftKey) send('prev');
+  if (e.key === 'Escape' && document.body.classList.contains('picking')) closePicker();
+});
+render(); poll(); tick();
+</script>
+</body>
+</html>

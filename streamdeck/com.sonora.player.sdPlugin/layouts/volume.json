@@ -1,0 +1,68 @@
+{
+  "id": "com.sonora.player.layouts.volume",
+  "items": [
+    {
+      "key": "title",
+      "type": "text",
+      "rect": [
+        12,
+        8,
+        84,
+        22
+      ],
+      "value": "Volume",
+      "font": {
+        "size": 15,
+        "weight": 600
+      },
+      "alignment": "left"
+    },
+    {
+      "key": "value",
+      "type": "text",
+      "rect": [
+        100,
+        8,
+        88,
+        22
+      ],
+      "value": "",
+      "font": {
+        "size": 15,
+        "weight": 600
+      },
+      "alignment": "right",
+      "color": "#FFC157"
+    },
+    {
+      "key": "icon",
+      "type": "pixmap",
+      "rect": [
+        10,
+        40,
+        44,
+        44
+      ],
+      "value": "imgs/dials/volume.png"
+    },
+    {
+      "key": "indicator",
+      "type": "bar",
+      "rect": [
+        62,
+        54,
+        126,
+        16
+      ],
+      "subtype": 4,
+      "border_w": 0,
+      "value": 0,
+      "range": {
+        "min": 0,
+        "max": 100
+      },
+      "bar_bg_c": "#33363F",
+      "bar_fill_c": "0:#B23CFF,0.55:#FF5E7E,1:#FFC157"
+    }
+  ]
+}
