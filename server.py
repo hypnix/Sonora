@@ -1793,13 +1793,19 @@ class Handler(SimpleHTTPRequestHandler):
             return
         try:
             return self._post()
-        except ValueError as e:   # e.g. too large, or not JSON
-            try:
-                return self._json(400, {"error": str(e)})
-            except OSError:
-                return
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
+        except (ValueError, RecursionError) as e:   # e.g. too large, or not JSON
+            try:
+                return self._json(400, {"error": str(e) or "bad request"})
+            except OSError:
+                return
+        except Exception as e:   # never leave a request hanging or dropped
+            print("Request failed:", self.path, repr(e))
+            try:
+                return self._json(500, {"error": "Something went wrong"})
+            except OSError:
+                return
 
     def _post(self):
         path = urllib.parse.urlparse(self.path).path
@@ -1907,8 +1913,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(404, {"error": "not found"})
         try:
             new = json.loads(self._body(60_000_000))   # a huge queue (e.g. a 10,000-song playlist) is a few MB
-        except ValueError:
+        except (ValueError, RecursionError):
             return self._json(400, {"error": "bad json"})
+        # The shape Sonora's page sends: {queue: [...], idx, source, rev} or {patch: true, idx, matches, ...}
+        if (not isinstance(new, dict) or not isinstance(new.get("queue", []), list)
+                or not isinstance(new.get("matches", {}), dict)
+                or not isinstance(new.get("idx", 0), int) or not isinstance(new.get("rev", 0), int)
+                or (not new.get("patch") and "queue" not in new)):
+            return self._json(400, {"error": "That isn't a queue"})
         with _state_lock:
             cur = _state_cached()
             rev = cur.get("rev", 0)
