@@ -514,10 +514,22 @@ def _rank_youtube(title, artist, duration_ms, video=False):
 # Pulls just the audio stream for a video with yt-dlp and relays it to the page's <audio> player,
 # so there are no YouTube ads and playback keeps going in the background.
 
-try:
-    import yt_dlp
-except ImportError:
-    yt_dlp = None
+yt_dlp = None   # loaded in the background once the server starts (importing it takes ~0.5 s), or on first use
+_ytdlp_lock = threading.Lock()
+
+
+def _need_ytdlp(feature="Audio-only mode needs"):
+    """yt-dlp, importing it the first time it's needed."""
+    global yt_dlp
+    if yt_dlp is None:
+        with _ytdlp_lock:
+            if yt_dlp is None:
+                try:
+                    import yt_dlp as module
+                except ImportError:
+                    raise RuntimeError(f"{feature} yt-dlp: run  python -m pip install -r requirements.txt") from None
+                yt_dlp = module
+    return yt_dlp
 
 _audio_cache = {}           # videoId -> {"url", "headers", "type", "expires"}
 _audio_failed = {}          # videoId -> (retry after, reason): don't hammer YouTube for a video that just failed
@@ -553,8 +565,7 @@ def _extract(video_id):
 
 
 def audio_info(video_id, refresh=False):
-    if yt_dlp is None:
-        raise RuntimeError("Audio-only mode needs yt-dlp: run  python -m pip install -r requirements.txt")
+    _need_ytdlp("Audio-only mode needs")
     if not re.fullmatch(r"[\w-]{11}", video_id or ""):
         raise ValueError("bad video id")
     with _audio_locks_lock:
@@ -578,6 +589,9 @@ def audio_info(video_id, refresh=False):
                         bad.append(video_id)
                 _schedule_cache_save()
                 msg = "YouTube won't play this video here (" + ("age-restricted" if "age" in blocked.group(0).lower() else "unavailable") + ")"
+            if len(_audio_failed) > 500:   # forget old failures
+                for k in [k for k, (until, _) in _audio_failed.items() if until < time.time()]:
+                    del _audio_failed[k]
             _audio_failed[video_id] = (time.time() + 600, msg)
             raise RuntimeError(msg) from None
         _audio_failed.pop(video_id, None)
@@ -588,6 +602,9 @@ def audio_info(video_id, refresh=False):
             "type": {"m4a": "audio/mp4", "mp4": "video/mp4", "webm": "audio/webm"}.get(data.get("ext"), "audio/mp4"),
             "expires": (int(exp.group(1)) if exp else time.time() + 3600) - 300,
         }
+        if len(_audio_cache) > 2000:   # links expire after a few hours anyway: drop the expired ones
+            for k in [k for k, v in _audio_cache.items() if v["expires"] < time.time()]:
+                _audio_cache.pop(k, None)
         _audio_cache[video_id] = info
         return info
 
@@ -932,8 +949,7 @@ def _download_worker():
 
 
 def start_download(body):
-    if yt_dlp is None:
-        raise RuntimeError("Downloads need yt-dlp: run  python -m pip install -r requirements.txt")
+    _need_ytdlp("Downloads need")
     tracks = [t for t in body.get("tracks", []) if isinstance(t, dict) and t.get("title")]
     if not tracks:
         raise ValueError("Nothing to download")
@@ -1029,8 +1045,7 @@ def _mix_entries(video_id):
 
 
 def radio_tracks(body):
-    if yt_dlp is None:
-        raise RuntimeError("Radio needs yt-dlp: run  python -m pip install -r requirements.txt")
+    _need_ytdlp("Radio needs")
     seeds = [v for v in body.get("seeds", []) if re.fullmatch(r"[\w-]{11}", v or "")][:4]
     if not seeds and body.get("seedSongs"):   # e.g. "radio from this artist": look up their songs on YouTube first
         def vid(t):
@@ -1109,8 +1124,7 @@ def _yt_track(video_id, raw_title, channel, seconds, track=None, artists=None, a
 
 def youtube_import(url):
     """A YouTube / YouTube Music video or playlist link -> {name, tracks}, in the same shape as Spotify playlists."""
-    if yt_dlp is None:
-        raise RuntimeError("YouTube links need yt-dlp: run  python -m pip install -r requirements.txt")
+    _need_ytdlp("YouTube links need")
     parsed = urllib.parse.urlparse(url)
     host = (parsed.hostname or "").lower()
     if parsed.scheme not in ("http", "https") or not (host in ("youtu.be", "youtube.com") or host.endswith(".youtube.com")):
@@ -1144,8 +1158,7 @@ def youtube_import(url):
 def youtube_search(query, limit=20):
     """Search YouTube for songs: drops long mixes/compilations and anything that isn't song-length.
     Words like "live" or "remix" are only filtered out if you didn't search for them."""
-    if yt_dlp is None:
-        raise RuntimeError("Search needs yt-dlp: run  python -m pip install -r requirements.txt")
+    _need_ytdlp("Search needs")
     query = (query or "").strip()[:150]
     if not query:
         raise ValueError("Type something to search for")
@@ -1209,18 +1222,27 @@ def record_listen(body):
     return {"ok": True}
 
 
+_listens_memo = {"sig": None, "events": []}
+
+
 def _read_listens():
-    out = []
+    """Every song you've played (Wrapped, Home and smart shuffle all use it). Kept in memory and only re-read
+    when the file changes; after a few years it's tens of thousands of lines. Treat the result as read-only."""
     try:
-        with LISTENS_FILE.open(encoding="utf-8") as f:
+        st = LISTENS_FILE.stat()
+        sig = (st.st_mtime_ns, st.st_size)
+    except FileNotFoundError:
+        return []
+    if sig != _listens_memo["sig"]:
+        out = []
+        with _listens_lock, LISTENS_FILE.open(encoding="utf-8") as f:
             for line in f:
                 try:
                     out.append(json.loads(line))
                 except ValueError:
                     pass
-    except FileNotFoundError:
-        pass
-    return out
+        _listens_memo.update(sig=sig, events=out)
+    return _listens_memo["events"]
 
 
 def song_history():
@@ -1897,6 +1919,12 @@ def _start_extras():
     if _extras_started:
         return
     _extras_started = True
+    def warm_up():
+        try:
+            _need_ytdlp()
+        except RuntimeError as e:
+            print(e)
+    threading.Thread(target=warm_up, daemon=True, name="load-yt-dlp").start()
     try:
         import discord_status
         discord_status.start(now_playing, DATA_DIR, SETTINGS_FILE)

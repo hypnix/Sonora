@@ -129,7 +129,10 @@ def main():
             print("Couldn't set the window icon:", e)
         try:   # Previous / Play-Pause / Next when you hover the taskbar icon
             import taskbar
-            taskbar.install(win, server.PORT)
+            # When this window's server is the one running, the buttons ask it directly (no network calls)
+            own = lambda: state["httpd"] is not None
+            taskbar.install(win, server.PORT, now_playing=lambda: server.now_playing() if own() else None,
+                            control=lambda a: own() and bool(server.control(a)))
         except Exception as e:
             print("Couldn't add the taskbar buttons:", e)
 

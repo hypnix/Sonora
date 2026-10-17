@@ -2,3 +2,8 @@
 *.bat text eol=crlf
 *.png binary
 *.ico binary
+
+# The Stream Deck plugin is an optional, separate download: leave it out of GitHub's "Download ZIP"
+streamdeck/ export-ignore
+streamdeck/** export-ignore
+*.streamDeckPlugin binary

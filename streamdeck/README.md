@@ -1,13 +1,15 @@
 # Sonora for Stream Deck
 
-A Stream Deck plugin that controls **Sonora** (the music app in the folder above this one). It's completely separate
-from Sonora: install it, update it or remove it without touching the app. Made for the Stream Deck+, and the keys
-work on any Stream Deck.
+An **optional** Stream Deck plugin that controls **Sonora**. It's completely separate from Sonora: install it,
+update it or remove it without touching the app, and Sonora works fine without it. Made for the Stream Deck+, and
+the keys work on any Stream Deck. Needs the Stream Deck app 6.5 or newer.
 
 ## Install / update / remove
-- **Install or update:** double-click `Install.bat`. It closes Stream Deck, copies the plugin in, and starts Stream
-  Deck again.
-- **Remove:** double-click `Uninstall.bat`.
+- **Easiest:** download **[`Sonora.streamDeckPlugin`](Sonora.streamDeckPlugin)** (open it on GitHub and click the
+  download button) and double-click it. The Stream Deck app installs it.
+- **Or, from this folder:** double-click `Install.bat`. It closes Stream Deck, copies the plugin in, and starts
+  Stream Deck again. Run it again to update.
+- **Remove:** double-click `Uninstall.bat`, or right-click any Sonora action in the Stream Deck app › Uninstall.
 
 Then in the Stream Deck app, find **Sonora** in the actions list on the right and drag what you want onto your deck.
 
@@ -47,7 +49,9 @@ It's plain Node.js with no dependencies (Stream Deck runs it with its own Node 2
 Log: `%APPDATA%\Elgato\StreamDeck\Plugins\com.sonora.player.sdPlugin\logs\sonora.log`.
 
 ## Files
+- `Sonora.streamDeckPlugin`: the one-file installer (rebuild it with `python tools/build_plugin.py`).
 - `com.sonora.player.sdPlugin/manifest.json`: the actions, icons and dial layouts.
 - `com.sonora.player.sdPlugin/bin/plugin.js`: the plugin.
-- `com.sonora.player.sdPlugin/layouts/*.json`: the touch-strip layouts (Track, Seek, Visualizer).
+- `com.sonora.player.sdPlugin/layouts/*.json`: the touch-strip layouts (Track, Seek, Volume, Visualizer, Save).
 - `tools/make_icons.py`: redraws the icons (`python tools/make_icons.py`).
+- `Install.bat`, `Uninstall.bat`: install from this folder, or remove.

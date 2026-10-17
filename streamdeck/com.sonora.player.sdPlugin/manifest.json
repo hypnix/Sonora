@@ -1,7 +1,7 @@
 {
   "Name": "Sonora",
   "Version": "1.0.0.0",
-  "Author": "Sonora",
+  "Author": "hypnix",
   "Description": "Control Sonora from your Stream Deck: play/pause, skip, shuffle and repeat keys, and dials for volume, seeking and tracks, with the song's cover on the keys and touch strip.",
   "UUID": "com.sonora.player",
   "Icon": "imgs/plugin/icon",

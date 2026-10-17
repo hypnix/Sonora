@@ -119,10 +119,12 @@ https://discord.com/developers/applications click **New Application**, name it *
 `branding/sonora-discord-1024.png` as its icon), copy the **Application ID**, and paste it into the box under the
 switch in Look.
 
-### Stream Deck
-The `streamdeck/` folder is a separate Stream Deck plugin (made for the Stream Deck+): keys for play / pause, next,
-previous, shuffle, repeat, now playing, add to playlist and opening Sonora, and dials for volume, seeking, tracks,
-a live visualizer and saving to a playlist. See [streamdeck/README.md](streamdeck/README.md).
+### Stream Deck (optional)
+Got a Stream Deck? There's an optional plugin (made for the Stream Deck+): keys for play / pause, next, previous,
+shuffle, repeat, now playing, add to playlist and opening Sonora, and dials for volume, seeking, tracks, a live
+visualizer and saving to a playlist. It's a separate download: grab
+**[`streamdeck/Sonora.streamDeckPlugin`](streamdeck/Sonora.streamDeckPlugin)** and double-click it. It isn't part
+of the main **Download ZIP**, and Sonora doesn't need it. Details in [streamdeck/README.md](streamdeck/README.md).
 
 ## Privacy and security
 - **Everything stays on your PC.** Sonora's server listens only on `127.0.0.1` (other devices can't reach it). It
@@ -162,7 +164,7 @@ Delete the folder to start fresh.
 | `discord_status.py` | Discord status (through the Discord app's local connection) |
 | `Install Sonora.bat` | installs the packages and makes the shortcuts |
 | `Start Sonora.bat` | the browser version |
-| `streamdeck/` | the Stream Deck plugin |
+| `streamdeck/` | the optional Stream Deck plugin (not included in Download ZIP) |
 | `branding/` | logos and icons |
 
 ## Notes

@@ -69,7 +69,7 @@ class _TaskbarList:
         return self._call(16, [wintypes.HWND, wintypes.UINT, ctypes.POINTER(THUMBBUTTON)], hwnd, len(buttons), buttons)
 
 
-def install(win, port):
+def install(win, port, now_playing=None, control=None):
     """Call on the window's own thread once it's shown. Every Windows call happens on that thread; the
     background checker only posts it a message (never waits on the window, which could freeze it)."""
     state = {"hwnd": None, "tb": None, "added": False, "playing": None}
@@ -100,6 +100,8 @@ def install(win, port):
 
     def send(action):
         try:
+            if control and control(action):   # the server runs in this process: no need for the network
+                return
             req = urllib.request.Request(f"http://127.0.0.1:{port}/api/control", method="POST",
                                          data=json.dumps({"action": action}).encode(),
                                          headers={"Content-Type": "application/json"})
@@ -134,7 +136,8 @@ def install(win, port):
         while True:
             threading.Event().wait(0.7)
             try:
-                np = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/nowplaying", timeout=3).read())
+                np = (now_playing() if now_playing else None) or \
+                    json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/nowplaying", timeout=3).read())
                 playing = bool(np.get("playing"))
             except Exception:
                 continue
