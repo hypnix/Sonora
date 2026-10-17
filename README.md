@@ -37,6 +37,17 @@ Keep the folder where it is after installing: the shortcuts point at it. (Moved 
 
 Opening Sonora while it's already open just brings the window to the front.
 
+## Uninstall
+Double-click **`Uninstall Sonora.bat`**. It closes Sonora and removes the Desktop and Start menu shortcuts, then
+asks before each of these (say N to keep it):
+- **your data** in `%LOCALAPPDATA%\Sonora` (playlists, queue, Wrapped history, settings). Keep it if you might
+  come back: reinstalling picks it all up again.
+- **your downloaded songs** in `Music\Sonora`
+- **the Python packages** Sonora installed (yt-dlp, deno, mutagen, pywebview). Keep them if other programs use them.
+
+Then delete the Sonora folder itself. Sonora adds nothing to the registry and nothing that starts with Windows, so
+that's everything. If you added the Stream Deck plugin, remove it in the Stream Deck app.
+
 ## Using Sonora
 
 ### Your music
@@ -165,6 +176,7 @@ Delete the folder to start fresh.
 | `discord_status.py` | Discord status (through the Discord app's local connection) |
 | `Install Sonora.bat` | installs the packages and makes the shortcuts |
 | `Start Sonora.bat` | the browser version |
+| `Uninstall Sonora.bat` | removes the shortcuts, and (if you say yes) your data, downloads and packages |
 | `streamdeck/` | the optional Stream Deck plugin (not included in Download ZIP) |
 | `branding/` | logos and icons |
 
