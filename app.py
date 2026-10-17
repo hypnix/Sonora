@@ -306,6 +306,7 @@ def main():
     if httpd:
         httpd.shutdown()
         httpd.server_close()   # free the port right away so reopening Sonora works immediately
+    server.flush_state()   # the queue is written shortly after changes; make sure the last ones are on disk
     server._save_cache()
     os._exit(0)   # don't wait on background work (the tools update); everything is already saved
 

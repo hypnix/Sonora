@@ -77,7 +77,7 @@ Opening Sonora while it's already open just brings the window to the front.
 - **Volume:** up to **150%** with video off, to boost quiet uploads (YouTube's player stops at 100%). ↑/↓ = ±5%,
   M = mute, or scroll over it.
 - **Keys:** Space play/pause · Shift+→ / Shift+← next/previous · ↑/↓ volume · M mute · R repeat · V video ·
-  F full screen · L lyrics · `/` search the queue. Media keys work too.
+  F full screen · L lyrics (in full screen: lyrics on / off) · `/` search the queue. Media keys work too.
 
 ### Sound (Audio adjuster, 🎚 next to the volume; video off only)
 - **Equalizer:** presets (Bass boost, Vocals, Treble…) and a 6-band curve you drag.
@@ -89,8 +89,9 @@ Opening Sonora while it's already open just brings the window to the front.
   the same level. It ignores quiet intros and your own volume, and remembers each song.
 
 ### Looking at it
-- **Full screen** (`F`, or click the cover): huge cover, title, current lyric line, visualizer and a song-coloured
-  background. Controls and the cursor hide after 3 seconds; F or Esc exits.
+- **Full screen** (`F`, or click the cover): huge cover, title, visualizer and a song-coloured background, plus the
+  current and next lyric line (switch them on or off with the lyrics button at the top, or `L`; remembered). Controls
+  and the cursor hide after 3 seconds; F or Esc exits.
 - **Lyrics** (`L`, or the lyrics button in the player bar): time-synced lyrics; the line being sung lights up and
   stays centred, click a line to jump there. From [LRCLIB](https://lrclib.net) (free and open).
 - **Look** (🎨): **Match colours to the song** (the page takes on each cover's colours), **Visualizer** (bars, wave

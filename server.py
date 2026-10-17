@@ -101,7 +101,7 @@ HEADERS = {
 _cache_lock = threading.Lock()
 _state_lock = threading.Lock()
 _settings_lock = threading.Lock()
-_state_mem = {"state": None}   # the saved queue, kept in memory so saves don't re-read the (large) file
+_state_mem = {"state": None, "dirty": False, "timer": None}   # the queue, kept in memory; written to disk shortly after changes
 
 
 def _state_cached():
@@ -111,6 +111,32 @@ def _state_cached():
         except (FileNotFoundError, ValueError):
             _state_mem["state"] = {}
     return _state_mem["state"]
+
+
+_state_write_lock = threading.Lock()
+
+
+def flush_state():
+    """Write the queue to disk now, if it changed (also called when Sonora closes)."""
+    with _state_write_lock:
+        with _state_lock:
+            if not _state_mem["dirty"]:
+                return
+            data = json.dumps(_state_mem["state"])
+            _state_mem["dirty"] = False
+        tmp = STATE_FILE.with_suffix(".tmp")
+        tmp.write_text(data, encoding="utf-8")
+        tmp.replace(STATE_FILE)
+
+
+def _schedule_state_write():
+    """Changes come in bursts (a song starts, its match arrives, the next two get matched): write once, 2 s later."""
+    t = _state_mem["timer"]
+    if t and t.is_alive():
+        return
+    t = _state_mem["timer"] = threading.Timer(2, flush_state)
+    t.daemon = True
+    t.start()
 
 
 _playlists_lock = threading.Lock()
@@ -1551,6 +1577,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Frame-Options", "SAMEORIGIN")
         if urllib.parse.urlparse(self.path).path.startswith("/api/"):
             self.send_header("Cache-Control", "no-store")
+        else:   # pages and images: always check for a newer version (unchanged ones still load from cache)
+            self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
     def list_directory(self, path):   # no folder listings
@@ -1572,7 +1600,8 @@ class Handler(SimpleHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
         try:
             if parsed.path == "/api/state":
-                body = STATE_FILE.read_bytes() if STATE_FILE.exists() else b"{}"
+                with _state_lock:
+                    body = json.dumps(_state_cached()).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -1887,13 +1916,21 @@ class Handler(SimpleHTTPRequestHandler):
             # overwrite newer changes, so every save says which version it was based on.
             if "rev" in new and new["rev"] != rev:
                 return self._json(409, {"error": "stale", "rev": rev})
-            if new.pop("patch", False):   # only the position changed: keep the queue we already have
+            if new.pop("patch", False):   # same songs in the same order: the position and/or new YouTube matches
+                matches = new.get("matches") or {}
+                if matches:
+                    for t in cur.get("queue", []):
+                        key = str(t.get("seq"))
+                        if key in matches:
+                            if matches[key]:
+                                t["video"] = matches[key]
+                            else:
+                                t.pop("video", None)
                 new = {**cur, **{k: new[k] for k in ("idx", "source") if k in new}}
             new["rev"] = rev + 1
-            tmp = STATE_FILE.with_suffix(".tmp")
-            tmp.write_text(json.dumps(new), encoding="utf-8")
-            tmp.replace(STATE_FILE)
             _state_mem["state"] = new
+            _state_mem["dirty"] = True
+        _schedule_state_write()
         return self._json(200, {"ok": True, "rev": new["rev"]})
 
 
@@ -1953,4 +1990,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     finally:
+        flush_state()
         _save_cache()
