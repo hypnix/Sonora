@@ -46,10 +46,16 @@ echo   deleted
 
 echo.
 echo Sonora installed these Python packages: yt-dlp, deno, mutagen, pywebview.
-echo Say N if other programs on this PC might use them.
+echo Say N if other programs on this PC might use them. (Python itself stays: remove it from
+echo Settings, Apps, Installed apps if you want it gone too.)
 choice /c YN /n /m "Uninstall them? [Y/N] "
 if errorlevel 2 goto keeppackages
-python -m pip uninstall -y -q yt-dlp deno mutagen pywebview --disable-pip-version-check
+call :findpython
+if not defined PY (
+  echo   Python wasn't found, so there's nothing to uninstall.
+  goto keeppackages
+)
+"%PY%" -m pip uninstall -y -q yt-dlp deno mutagen pywebview --disable-pip-version-check
 echo   uninstalled
 :keeppackages
 
@@ -58,3 +64,14 @@ echo Done. To finish, delete this folder:
 echo   %~dp0
 echo If you added the Stream Deck plugin, remove it in the Stream Deck app.
 pause
+exit /b 0
+
+rem Sets PY to a Python 3.10+ python.exe: the one on PATH, or one installed for this Windows account. Empty if none.
+:findpython
+set "PY="
+for /f "delims=" %%P in ('python -c "import sys; print(sys.executable) if sys.version_info >= (3, 10) else sys.exit(1)" 2^>nul') do set "PY=%%P"
+if defined PY exit /b 0
+for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*") do (
+  if exist "%%D\python.exe" "%%D\python.exe" -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1 && set "PY=%%D\python.exe"
+)
+exit /b 0

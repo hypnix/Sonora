@@ -18,12 +18,17 @@ downloads with tags and cover art, a mini player, taskbar buttons, Discord statu
 
 ## Install
 
-**You need:** Windows 10 or 11, and [Python 3.10 or newer](https://www.python.org/downloads/) (tick **"Add
-python.exe to PATH"** when installing it).
+**You need:** Windows 10 or 11. That's it: the installer sets up Python too if you don't have it.
 
 1. Download this repository (green **Code** button › **Download ZIP**, then unzip it), or `git clone` it.
-2. Double-click **`Install Sonora.bat`**. It installs the packages Sonora needs (`requirements.txt`: yt-dlp, deno,
-   mutagen, pywebview) and puts **Sonora** shortcuts on your Desktop and in the Start menu.
+2. Double-click **`Install Sonora.bat`**. In one go it:
+   - installs **Python 3.13** for your Windows account if you don't already have Python 3.10 or newer (using
+     Windows' built-in app installer, winget; it takes a minute or two)
+   - installs the packages Sonora needs (`requirements.txt`: yt-dlp, deno, mutagen, pywebview)
+   - puts **Sonora** shortcuts on your Desktop and in the Start menu
+
+   On the rare PC without winget (some older Windows 10 setups), it tells you to install
+   [Python](https://www.python.org/downloads/) yourself (tick **"Add python.exe to PATH"**), then run it again.
 3. Open **Sonora**. Pin it to the taskbar from the Start menu if you like.
 
 Keep the folder where it is after installing: the shortcuts point at it. (Moved it? Run the installer again.)
@@ -44,6 +49,8 @@ asks before each of these (say N to keep it):
   come back: reinstalling picks it all up again.
 - **your downloaded songs** in `Music\Sonora`
 - **the Python packages** Sonora installed (yt-dlp, deno, mutagen, pywebview). Keep them if other programs use them.
+
+Python itself is never removed (other programs may need it). To remove it too, use Settings › Apps › Installed apps.
 
 Then delete the Sonora folder itself. Sonora adds nothing to the registry and nothing that starts with Windows, so
 that's everything. If you added the Stream Deck plugin, remove it in the Stream Deck app.
@@ -174,7 +181,7 @@ Delete the folder to start fresh.
 | `static/mini.html` | the mini player |
 | `taskbar.py`, `taskbar/` | the taskbar preview buttons |
 | `discord_status.py` | Discord status (through the Discord app's local connection) |
-| `Install Sonora.bat` | installs the packages and makes the shortcuts |
+| `Install Sonora.bat` | one-step setup: Python if needed, the packages, and the shortcuts |
 | `Start Sonora.bat` | the browser version |
 | `Uninstall Sonora.bat` | removes the shortcuts, and (if you say yes) your data, downloads and packages |
 | `streamdeck/` | the optional Stream Deck plugin (not included in Download ZIP) |

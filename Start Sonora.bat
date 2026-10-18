@@ -1,5 +1,23 @@
 @echo off
+setlocal
 cd /d "%~dp0"
+call :findpython
+if not defined PY (
+  echo Python isn't installed. Run Install Sonora.bat first.
+  pause
+  exit /b 1
+)
 rem Keep the audio-only tools current (YouTube changes often; updates usually fix playback problems)
-python -m pip install -q -U -r requirements.txt --disable-pip-version-check
-python "%~dp0server.py"
+"%PY%" -m pip install -q -U -r requirements.txt --disable-pip-version-check
+"%PY%" "%~dp0server.py"
+exit /b
+
+rem Sets PY to a Python 3.10+ python.exe: the one on PATH, or one installed for this Windows account. Empty if none.
+:findpython
+set "PY="
+for /f "delims=" %%P in ('python -c "import sys; print(sys.executable) if sys.version_info >= (3, 10) else sys.exit(1)" 2^>nul') do set "PY=%%P"
+if defined PY exit /b 0
+for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*") do (
+  if exist "%%D\python.exe" "%%D\python.exe" -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1 && set "PY=%%D\python.exe"
+)
+exit /b 0
