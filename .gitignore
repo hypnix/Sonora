@@ -19,3 +19,8 @@ cache/
 
 # Logo explorations for an earlier name
 branding/melo-*
+
+# private package copy (Install Sonora.bat) and installer build output
+.venv/
+build/
+dist/

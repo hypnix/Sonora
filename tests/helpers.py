@@ -14,10 +14,10 @@ atexit.register(shutil.rmtree, _HOME, True)
 os.environ["LOCALAPPDATA"] = _HOME   # must be set before sonora is imported: it decides where the data folder is
 sys.path.insert(0, str(ROOT))
 
-from sonora import downloads, history, library, lyrics, names, net, radio, remote, spotify, storage, web, youtube  # noqa: E402
+from sonora import downloads, history, library, lyrics, names, net, radio, remote, spotify, storage, updates, web, youtube  # noqa: E402
 
 __all__ = ["SonoraTest", "downloads", "history", "library", "lyrics", "names", "net", "radio", "remote",
-           "spotify", "storage", "web", "youtube"]   # the tests import these from here
+           "spotify", "storage", "updates", "web", "youtube"]   # the tests import these from here
 
 assert pathlib.Path(_HOME) in storage.DATA_DIR.parents, "tests must never use the real data folder"
 

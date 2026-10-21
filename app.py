@@ -1,7 +1,8 @@
 """Sonora as a desktop app: runs the local server inside this process and shows the player in its
 own window (Edge WebView2) instead of a browser tab. Closing the window stops everything.
 
-Started by the "Sonora" shortcut with pythonw.exe, so there's no console window."""
+Started by the "Sonora" shortcut (pythonw.exe, or Sonora.exe when installed with Sonora Setup), so there's
+no console window."""
 import json
 import os
 import socket
@@ -13,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 ICON = ROOT / "sonora.ico"
 
-from sonora import remote, storage, web, youtube  # noqa: E402  (the same server as `python server.py`)
+from sonora import remote, storage, updates, web, youtube  # noqa: E402  (the same server as `python server.py`)
 
 LOG_FILE = storage.DATA_DIR / "sonora.log"
 WINDOW_FILE = storage.DATA_DIR / "window.json"
@@ -49,6 +50,15 @@ def _update_tools():
         youtube._need_ytdlp()   # let it finish loading first, so the update never swaps files mid-import
     except RuntimeError:
         pass
+    if updates.FROZEN:   # Sonora.exe: no pip, so download the new release itself (see sonora/updates.py)
+        try:
+            new = updates.update_ytdlp()
+            if new:
+                print(f"Downloaded yt-dlp {new}; it's used from the next start")
+            stamp.touch()
+        except Exception as e:
+            print("Updating yt-dlp failed; trying again next time:", e)
+        return
     python = Path(sys.executable).with_name("python.exe")
     done = subprocess.run([str(python if python.exists() else sys.executable), "-m", "pip", "install", "-q", "-U",
                            "yt-dlp[default]", "--disable-pip-version-check"],
@@ -89,6 +99,7 @@ def _window_size():
 
 def main():
     _quiet_console()
+    updates.use_newest_ytdlp()   # (Sonora.exe only: which yt-dlp copy to load)
     import webview
 
     # Already open? Bring that window forward instead of opening a second copy.

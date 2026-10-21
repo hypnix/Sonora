@@ -1,16 +1,18 @@
 """YouTube: finding the right video for each song, audio-only playback with yt-dlp, why a video won't play,
 importing YouTube links, searching, and turning video titles into artist and song names."""
 import json
+import pathlib
 import queue
 import random
 import re
+import sys
 import threading
 import time
 import urllib.parse
 import urllib.error
 import urllib.request
 
-from . import history, names, net, storage
+from . import history, names, net, storage, updates
 
 
 _cache_lock = threading.Lock()
@@ -200,7 +202,7 @@ def _need_ytdlp(feature="Audio-only mode needs"):
         with _ytdlp_lock:
             if yt_dlp is None:
                 try:
-                    import yt_dlp as module
+                    module = updates.import_ytdlp()   # (in Sonora.exe: the newest downloaded copy, else the bundled one)
                 except ImportError:
                     raise RuntimeError(f"{feature} yt-dlp: run  python -m pip install -r requirements.txt") from None
                 yt_dlp = module
@@ -216,9 +218,14 @@ def _ydl_opts():
     # Some videos have no separate audio stream; "best" (video+audio) still plays in an <audio> tag.
     opts = {"quiet": True, "no_warnings": True, "noplaylist": True,
             "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best"}
-    try:
-        import deno  # pip-installed JS runtime that keeps YouTube extraction reliable
-        opts["js_runtimes"] = {"deno": {"path": deno.find_deno_bin()}}
+    try:   # a JS runtime that keeps YouTube extraction reliable: bundled with Sonora.exe, or pip's deno package
+        bundled = pathlib.Path(getattr(sys, "_MEIPASS", "")) / "deno.exe"
+        if getattr(sys, "frozen", False) and bundled.exists():
+            path = str(bundled)
+        else:
+            import deno
+            path = deno.find_deno_bin()
+        opts["js_runtimes"] = {"deno": {"path": path}}
     except Exception:
         pass
     return opts

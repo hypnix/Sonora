@@ -45,8 +45,13 @@ echo   deleted
 :nodownloads
 
 echo.
-echo Sonora installed these Python packages: yt-dlp, deno, mutagen, pywebview.
-echo Say N if other programs on this PC might use them. (Python itself stays: remove it from
+if not exist "%~dp0.venv\" goto oldpackages
+echo Sonora's packages are in its own .venv folder here, so they go when you delete this folder.
+echo (Python itself stays: remove it from Settings, Apps, Installed apps if you want it gone too.)
+goto keeppackages
+:oldpackages
+echo Older versions of Sonora installed these Python packages into Python itself: yt-dlp, deno, mutagen,
+echo pywebview. Say N if other programs on this PC might use them. (Python itself stays: remove it from
 echo Settings, Apps, Installed apps if you want it gone too.)
 choice /c YN /n /m "Uninstall them? [Y/N] "
 if errorlevel 2 goto keeppackages

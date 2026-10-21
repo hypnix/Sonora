@@ -18,7 +18,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from . import downloads, history, library, lyrics, radio, remote, spotify, storage, youtube
 
 
-PORT = 8765
+PORT = int(os.environ.get("SONORA_PORT") or 8765)   # (SONORA_PORT: only for testing a second copy side by side)
 STATIC = storage.ROOT / "static"
 
 

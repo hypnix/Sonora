@@ -22,13 +22,24 @@ https://github.com/user-attachments/assets/d0111c4b-85ff-404f-86c4-19f752d53964
 
 ## Install
 
-**You need:** Windows 10 or 11. That's it: the installer sets up Python too if you don't have it.
+**You need:** Windows 10 or 11. There are two ways to install Sonora; both use the same data, so you can switch.
 
+### Option 1: Sonora Setup.exe (easiest)
+1. Get **`Sonora Setup.exe`** (from this repository's **Releases** page, or build it yourself: see *Building the
+   installer* below) and double-click it.
+2. Windows may say **"Windows protected your PC"** the first time, because the installer isn't signed with a paid
+   certificate. Click **More info › Run anyway**.
+3. That's it. It installs just for your Windows account (no admin prompt) into `%LOCALAPPDATA%\Programs\Sonora`,
+   with Start menu and (if you tick it) Desktop shortcuts. Nothing else is needed: Python and everything Sonora uses
+   come inside it.
+
+### Option 2: from the source (Install Sonora.bat)
 1. Download this repository (green **Code** button › **Download ZIP**, then unzip it), or `git clone` it.
 2. Double-click **`Install Sonora.bat`**. In one go it:
    - installs **Python 3.13** for your Windows account if you don't already have Python 3.10 or newer (using
      Windows' built-in app installer, winget; it takes a minute or two)
-   - installs the packages Sonora needs (`requirements.txt`: yt-dlp, deno, mutagen, pywebview), each within
+   - makes Sonora its own private copy of its packages (the `.venv` folder in the Sonora folder), so nothing else
+     on your PC is affected, and installs them (`requirements.txt`: yt-dlp, deno, mutagen, pywebview), each within
      versions Sonora is tested with (yt-dlp always gets the newest, since it follows YouTube's changes)
    - puts **Sonora** shortcuts on your Desktop and in the Start menu
 
@@ -40,25 +51,31 @@ Keep the folder where it is after installing: the shortcuts point at it. (Moved 
 
 ## Run
 - **Desktop app** (the Sonora shortcut, or `pythonw app.py`): its own window with no console. Closing the window
-  stops everything. It updates its audio tools once a day in the background (YouTube changes often, and yt-dlp
-  updates keep playback working); updates apply the next time it opens. The window remembers its size.
-- **Browser version:** double-click `Start Sonora.bat` (or run `python server.py`) and it opens
+  stops everything. It updates yt-dlp once a day in the background (YouTube changes often, and yt-dlp updates keep
+  playback working); updates apply the next time it opens. The Setup.exe version downloads the new yt-dlp from
+  PyPI itself and checks it against PyPI's checksum (`sonora/updates.py`). The window remembers its size.
+- **Browser version** (Option 2 only): double-click `Start Sonora.bat` (or run `python server.py`) and it opens
   http://localhost:8765. The app and the browser version share your queue, playlists and settings.
 
 Opening Sonora while it's already open just brings the window to the front.
 
 ## Uninstall
-Double-click **`Uninstall Sonora.bat`**. It closes Sonora and removes the Desktop and Start menu shortcuts, then
-asks before each of these (say N to keep it):
-- **your data** in `%LOCALAPPDATA%\Sonora` (playlists, queue, Wrapped history, settings). Keep it if you might
-  come back: reinstalling picks it all up again.
+**Installed with Sonora Setup.exe:** Settings › Apps › Installed apps › **Sonora** › Uninstall. It removes the
+program and its shortcuts, then asks whether to delete your data too (`%LOCALAPPDATA%\Sonora`: playlists, queue,
+Wrapped history, settings). Keep it if you might come back: reinstalling picks it all up again.
+
+**Installed with Install Sonora.bat:** double-click **`Uninstall Sonora.bat`**. It closes Sonora and removes the
+Desktop and Start menu shortcuts, then asks before each of these (say N to keep it):
+- **your data** in `%LOCALAPPDATA%\Sonora` (playlists, queue, Wrapped history, settings)
 - **your downloaded songs** in `Music\Sonora`
-- **the Python packages** Sonora installed (yt-dlp, deno, mutagen, pywebview). Keep them if other programs use them.
+- **the Python packages** that older versions of Sonora installed into Python itself (newer ones keep them in the
+  `.venv` folder, which goes when you delete the Sonora folder)
 
-Python itself is never removed (other programs may need it). To remove it too, use Settings › Apps › Installed apps.
+Then delete the Sonora folder itself. Python itself is never removed (other programs may need it); to remove it
+too, use Settings › Apps › Installed apps.
 
-Then delete the Sonora folder itself. Sonora adds nothing to the registry and nothing that starts with Windows, so
-that's everything. If you added the Stream Deck plugin, remove it in the Stream Deck app.
+Either way, songs you downloaded stay in `Music\Sonora` until you delete them, and Sonora adds nothing that starts
+with Windows. If you added the Stream Deck plugin, remove it in the Stream Deck app.
 
 ## Using Sonora
 
@@ -191,7 +208,7 @@ Delete the folder to start fresh.
 |---|---|
 | `app.py` | the desktop app: runs the server and shows Sonora in its own window (pywebview), plus the mini player |
 | `server.py` | starts the local server (`python server.py` is the browser version) |
-| `sonora/` | the server, one file per part: `storage` (data files, safe saving, Sonora's key), `spotify`, `youtube` (matching, audio, search), `library` (saved playlists, pins), `history` (Wrapped, Home), `downloads`, `radio`, `lyrics`, `names` (artist-name rules), `remote` (Stream Deck / taskbar control), `net`, `web` (the web server and its `/api/` addresses) |
+| `sonora/` | the server, one file per part: `storage` (data files, safe saving, Sonora's key), `spotify`, `youtube` (matching, audio, search), `library` (saved playlists, pins), `history` (Wrapped, Home), `downloads`, `radio`, `lyrics`, `names` (artist-name rules), `remote` (Stream Deck / taskbar control), `net`, `web` (the web server and its `/api/` addresses), `updates` (keeps yt-dlp current in Sonora.exe) |
 | `static/index.html` | the page's layout |
 | `static/js/` | the player's code, one file per part (`01-core.js` ... `22-extras.js`); the server joins them, in order, into the one script the page loads (`/app.js`) |
 | `static/sonora.css` | the page's look |
@@ -200,11 +217,22 @@ Delete the folder to start fresh.
 | `taskbar.py`, `taskbar/` | the taskbar preview buttons |
 | `discord_status.py` | Discord status (through the Discord app's local connection) |
 | `Install Sonora.bat` | one-step setup: Python if needed, the packages, and the shortcuts |
+| `installer/` | builds `Sonora Setup.exe` (see Building the installer below) |
 | `Start Sonora.bat` | the browser version |
 | `Uninstall Sonora.bat` | removes the shortcuts, and (if you say yes) your data, downloads and packages |
 | `tests/` | automated checks (see Tests below) |
 | `streamdeck/` | the optional Stream Deck plugin (not included in Download ZIP) |
 | `branding/` | logos and icons |
+
+## Building the installer
+```
+python installer/build_setup.py
+```
+Makes `dist/Sonora Setup.exe` (about 45 MB). It needs Inno Setup 6 (`winget install JRSoftware.InnoSetup`); the
+script does the rest in a temp folder (a private Python environment with Sonora's packages and PyInstaller, so your
+own Python isn't touched). `python installer/build_setup.py --test` makes `Sonora Test Setup.exe` instead, which
+installs under a different name for trying a build without touching a real installation. The version number is
+`__version__` in `sonora/__init__.py`.
 
 ## Tests
 ```
