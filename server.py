@@ -204,14 +204,23 @@ def flush_state():
             raise
 
 
+_state_timer_lock = threading.Lock()
+
+
 def _schedule_state_write():
     """Changes come in bursts (a song starts, its match arrives, the next two get matched): write once, 2 s later."""
-    t = _state_mem["timer"]
-    if t and t.is_alive():
-        return
-    t = _state_mem["timer"] = threading.Timer(2, flush_state)
-    t.daemon = True
-    t.start()
+    with _state_timer_lock:
+        if _state_mem["timer"]:
+            return   # a write is already coming
+        t = _state_mem["timer"] = threading.Timer(2, _timed_flush)
+        t.daemon = True
+        t.start()
+
+
+def _timed_flush():
+    with _state_timer_lock:
+        _state_mem["timer"] = None   # from now on, a change schedules another write (even one made during this one)
+    flush_state()
 
 
 _playlists_lock = threading.Lock()
@@ -255,6 +264,11 @@ def _load_cache():
         for key in [k for k, bad in rejects.items() if _cache.get(k) and all(c["videoId"] in bad for c in _cache[k])]:
             del rejects[key]
         _cache["!rejects_fixed"] = True
+    # Videos used to be blocked for good after any "Video unavailable", which can be temporary. Give them
+    # another chance once: ones that are really gone get blocked again the first time they fail.
+    if not _cache.get("!blocked_v2"):
+        _cache.pop("!blocked", None)
+        _cache["!blocked_v2"] = True
 
 
 _load_cache()
@@ -666,6 +680,32 @@ def _extract(video_id):
         _ydl_pool.put(ydl)
 
 
+# Why YouTube wouldn't hand over a video's audio, and how long to wait before asking again:
+_GONE = re.compile(r"confirm your age|age.restricted|inappropriate for some users|Private video|has been removed|"
+                   r"been terminated|no longer available|video has been deleted", re.I)        # for good
+_RATE_LIMITED = re.compile(r"not a bot|HTTP Error 429|Too Many Requests", re.I)               # slow down
+_UNAVAILABLE = re.compile(r"Video unavailable|not (made )?available in your country|blocked it in", re.I)   # maybe later
+
+
+def _classify_failure(video_id, error):
+    """(message for the page, seconds before trying this video again). Only videos that are truly gone or
+    age-restricted are blocked for good; a dropped connection or a busy YouTube is retried soon."""
+    gone = _GONE.search(error)
+    if gone:   # never pick it as a song's match again
+        with _cache_lock:
+            bad = _cache.setdefault("!blocked", [])
+            if video_id not in bad:
+                bad.append(video_id)
+        _schedule_cache_save()
+        return ("YouTube won't play this video here (" + ("age-restricted" if "age" in gone.group(0).lower() or
+                "inappropriate" in gone.group(0).lower() else "removed or private") + ")", 3600)
+    if _RATE_LIMITED.search(error):
+        return "YouTube is asking Sonora to slow down; trying again in a few minutes", 300
+    if _UNAVAILABLE.search(error):
+        return "YouTube won't play this video here right now (unavailable)", 3600
+    return "Couldn't reach YouTube for this song just now", 30   # e.g. a dropped connection: retry soon
+
+
 def audio_info(video_id, refresh=False):
     _need_ytdlp("Audio-only mode needs")
     if not re.fullmatch(r"[\w-]{11}", video_id or ""):
@@ -682,19 +722,11 @@ def audio_info(video_id, refresh=False):
         try:
             data = _extract(video_id)
         except Exception as e:
-            msg = str(e)
-            blocked = re.search(r"confirm your age|age.restricted|Private video|Video unavailable|has been removed", msg, re.I)
-            if blocked:   # YouTube won't give this one out at all: never pick it as a song's match again
-                with _cache_lock:
-                    bad = _cache.setdefault("!blocked", [])
-                    if video_id not in bad:
-                        bad.append(video_id)
-                _schedule_cache_save()
-                msg = "YouTube won't play this video here (" + ("age-restricted" if "age" in blocked.group(0).lower() else "unavailable") + ")"
+            msg, wait = _classify_failure(video_id, str(e))
             if len(_audio_failed) > 500:   # forget old failures
                 for k in [k for k, (until, _) in _audio_failed.items() if until < time.time()]:
                     del _audio_failed[k]
-            _audio_failed[video_id] = (time.time() + 600, msg)
+            _audio_failed[video_id] = (time.time() + wait, msg)
             raise RuntimeError(msg) from None
         _audio_failed.pop(video_id, None)
         exp = re.search(r"[?&]expire=(\d+)", data["url"])
@@ -1318,6 +1350,26 @@ def record_listen(body):
 _listens_memo = {"sig": None, "events": []}
 
 
+def _clean_listen(e):
+    """One history line in the shape everything else expects, or None if it isn't usable (so one bad line
+    can't break Wrapped, Home or smart shuffle)."""
+    if not isinstance(e, dict) or not isinstance(e.get("title"), str) or not e["title"]:
+        return None
+    try:
+        secs, ts = max(0, int(e.get("secs") or 0)), int(e["ts"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    try:
+        duration = max(0, int(e.get("duration") or 0))
+    except (TypeError, ValueError, OverflowError):
+        duration = 0
+    text = lambda k: e[k] if isinstance(e.get(k), str) else ""
+    finished = bool(e.get("finished"))
+    return {"ts": ts, "title": e["title"], "artist": text("artist"), "album": text("album"), "image": text("image"),
+            "secs": secs, "duration": duration, "finished": finished,
+            "skipped": bool(e["skipped"]) if "skipped" in e else (not finished and secs < 30)}
+
+
 def _read_listens():
     """Every song you've played (Wrapped, Home and smart shuffle all use it). Kept in memory and only re-read
     when the file changes; after a few years it's tens of thousands of lines. Treat the result as read-only."""
@@ -1331,9 +1383,11 @@ def _read_listens():
         with _listens_lock, _retry(lambda: LISTENS_FILE.open(encoding="utf-8")) as f:
             for line in f:
                 try:
-                    out.append(json.loads(line))
+                    e = _clean_listen(json.loads(line))
                 except ValueError:
-                    pass
+                    continue   # e.g. half a line from a crash
+                if e:
+                    out.append(e)
         _listens_memo.update(sig=sig, events=out)
     return _listens_memo["events"]
 

@@ -36,7 +36,8 @@ def _port_in_use():
 
 def _update_tools():
     # YouTube changes often and updates to yt-dlp fix playback; they take effect next time Sonora opens.
-    # Once a day is plenty, so opening Sonora doesn't download anything most of the time.
+    # Once a day is plenty, so opening Sonora doesn't download anything most of the time. Only yt-dlp is
+    # updated here: the other packages stay on the versions in requirements.txt, so an update can't break Sonora.
     import time
     stamp = server.DATA_DIR / "last_update"
     try:
@@ -44,11 +45,18 @@ def _update_tools():
             return
     except OSError:
         pass
+    try:
+        server._need_ytdlp()   # let it finish loading first, so the update never swaps files mid-import
+    except RuntimeError:
+        pass
     python = Path(sys.executable).with_name("python.exe")
-    subprocess.run([str(python if python.exists() else sys.executable), "-m", "pip", "install", "-q", "-U",
-                    "-r", str(ROOT / "requirements.txt"), "--disable-pip-version-check"],
-                   cwd=ROOT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
-    stamp.touch()
+    done = subprocess.run([str(python if python.exists() else sys.executable), "-m", "pip", "install", "-q", "-U",
+                           "yt-dlp[default]", "--disable-pip-version-check"],
+                          cwd=ROOT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+    if done.returncode == 0:
+        stamp.touch()   # (failed, e.g. offline: try again next time Sonora opens)
+    else:
+        print("Updating yt-dlp failed; trying again next time")
 
 
 def _start_server():

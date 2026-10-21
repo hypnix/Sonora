@@ -24,7 +24,8 @@ downloads with tags and cover art, a mini player, taskbar buttons, Discord statu
 2. Double-click **`Install Sonora.bat`**. In one go it:
    - installs **Python 3.13** for your Windows account if you don't already have Python 3.10 or newer (using
      Windows' built-in app installer, winget; it takes a minute or two)
-   - installs the packages Sonora needs (`requirements.txt`: yt-dlp, deno, mutagen, pywebview)
+   - installs the packages Sonora needs (`requirements.txt`: yt-dlp, deno, mutagen, pywebview), each within
+     versions Sonora is tested with (yt-dlp always gets the newest, since it follows YouTube's changes)
    - puts **Sonora** shortcuts on your Desktop and in the Start menu
 
    On the rare PC without winget (some older Windows 10 setups), it tells you to install
@@ -187,8 +188,18 @@ Delete the folder to start fresh.
 | `Install Sonora.bat` | one-step setup: Python if needed, the packages, and the shortcuts |
 | `Start Sonora.bat` | the browser version |
 | `Uninstall Sonora.bat` | removes the shortcuts, and (if you say yes) your data, downloads and packages |
+| `tests/` | automated checks (see Tests below) |
 | `streamdeck/` | the optional Stream Deck plugin (not included in Download ZIP) |
 | `branding/` | logos and icons |
+
+## Tests
+```
+python -m unittest discover -s tests
+```
+About 20 seconds, no internet needed, and your own data is never touched (every test uses an empty temp folder).
+They cover saving and recovering data files, the queue, listening history and Wrapped, downloads, how YouTube
+failures are handled, title parsing, who may talk to the local server, bad requests, that the page's scripts parse,
+and the Install / Start / Uninstall scripts (run against fake folders, with pip replaced by an echo).
 
 ## Notes
 - Spotify playlists have to be public. Sonora loads up to Spotify's 10,000-song maximum; a first load of a

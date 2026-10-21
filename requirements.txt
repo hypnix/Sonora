@@ -1,4 +1,7 @@
+# yt-dlp follows YouTube's changes, so it's always updated to the newest release (the app does this once a day).
 yt-dlp[default]
-deno
-mutagen
-pywebview
+# The rest stay within versions Sonora is tested with, so an update can't break the app.
+deno>=2.0,<3
+mutagen>=1.47,<2
+pywebview>=6.2,<7
+pythonnet>=3.0.3,<4
