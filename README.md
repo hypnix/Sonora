@@ -1,3 +1,5 @@
+
+
 # Sonora
 
 <img src="static/logo.svg" alt="Sonora logo" width="120">
@@ -13,6 +15,8 @@ downloads with tags and cover art, a mini player, taskbar buttons, Discord statu
 > Sonora is a personal project. Audio-only mode and downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp) to play
 > YouTube audio outside YouTube's own player, which YouTube's terms of service don't allow. Use it for your own
 > listening, and respect artists' rights.
+
+https://github.com/user-attachments/assets/d0111c4b-85ff-404f-86c4-19f752d53964
 
 ---
 
