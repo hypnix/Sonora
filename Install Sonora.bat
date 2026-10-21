@@ -55,7 +55,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "foreach ($dir in @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))) {" ^
   "  $s = $ws.CreateShortcut((Join-Path $dir 'Sonora.lnk')); $s.TargetPath = $py; $s.Arguments = '\"' + $app + '\"';" ^
   "  $s.WorkingDirectory = (Get-Location).Path; $s.IconLocation = (Join-Path (Get-Location) 'sonora.ico') + ',0';" ^
-  "  $s.Description = 'Sonora music player'; $s.Save(); Write-Host ('  ' + $s.FullName) }"
+  "  $s.Description = 'Sonora music player'; $s.Save(); Write-Host ('  ' + $s.FullName);" ^
+  "  & $env:PY (Join-Path (Get-Location) 'taskbar.py') --app-id $s.FullName }"
 
 echo.
 echo Done. Open Sonora from the Desktop or the Start menu (you can pin it to the taskbar from there).

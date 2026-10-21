@@ -33,6 +33,8 @@ class Scripts(unittest.TestCase):
             s = s.replace('"%PY%" -m pip install', 'echo   [test] pip install with "%PY%" & rem')
             s = s.replace('"%PY%" -m pip uninstall', 'echo   [test] pip uninstall with "%PY%" & rem')
             s = s.replace('"%PY%" "%~dp0server.py"', 'echo   [test] would start server with "%PY%"')
+            s = s.replace("& $env:PY (Join-Path (Get-Location) 'taskbar.py') --app-id $s.FullName",
+                          "Write-Host ('  [test] app id on ' + $s.FullName)")
             (app / f).write_bytes(s.replace("\r\n", "\n").replace("\n", "\r\n").encode())
         for d in ("desk", "local", "roaming/Microsoft/Windows/Start Menu/Programs", "home/Music", "bin"):
             (self.root / d).mkdir(parents=True, exist_ok=True)
@@ -69,6 +71,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("[test] venv with", out)
         self.assertIn(f'[test] pip install with "{self.venv_python}"', out)   # packages go into Sonora's own copy
+        self.assertEqual(out.count("[test] app id on"), 2)   # both shortcuts get Sonora's app ID
         for lnk in (self.root / "desk/Sonora.lnk", self.start_menu):
             self.assertTrue(self.shortcut_target(lnk).lower().endswith(r"sonora-env\scripts\pythonw.exe"), lnk)
         code, out = self.run_bat("Install Sonora.bat", BASE_PATH + [str(PY_DIR)])   # running it again

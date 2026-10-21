@@ -99,6 +99,8 @@ def _window_size():
 
 def main():
     _quiet_console()
+    import taskbar
+    taskbar.set_process_app_id()   # before any window: so the taskbar shows Sonora's icon, not Python's
     updates.use_newest_ytdlp()   # (Sonora.exe only: which yt-dlp copy to load)
     import webview
 

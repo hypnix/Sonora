@@ -58,8 +58,9 @@ Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Sonora.exe"; Comment: "Sonora music player"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Sonora.exe"; Comment: "Sonora music player"; Tasks: desktopicon
+; AppUserModelID: the same app ID Sonora gives itself (taskbar.py), so its taskbar button shows Sonora's icon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Sonora.exe"; Comment: "Sonora music player"; AppUserModelID: "hypnix.Sonora"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Sonora.exe"; Comment: "Sonora music player"; AppUserModelID: "hypnix.Sonora"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Sonora.exe"; Description: "Open {#AppName} now"; Flags: nowait postinstall skipifsilent
