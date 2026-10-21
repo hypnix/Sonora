@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "PY=%~dp0.venv\Scripts\python.exe"
+set "PY=%LOCALAPPDATA%\Sonora-env\Scripts\python.exe"
 if not exist "%PY%" call :findpython
 if not defined PY (
   echo Python isn't installed. Run Install Sonora.bat first.

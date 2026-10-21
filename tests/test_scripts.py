@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PY_DIR = Path(sys.executable).parent
 WIN = os.environ.get("SystemRoot", r"C:\Windows")
 BASE_PATH = [os.path.join(WIN, "System32"), WIN, os.path.join(WIN, "System32", "WindowsPowerShell", "v1.0")]
-FAKE_VENV = (r'echo   [test] venv with "%PY%" & mkdir .venv\Scripts 2>nul & type nul > .venv\Scripts\python.exe & '
-             r'type nul > .venv\Scripts\pythonw.exe & rem')
+FAKE_VENV = (r'echo   [test] venv with "%PY%" & mkdir "%ENV%\Scripts" 2>nul & type nul > "%ENV%\Scripts\python.exe" & '
+             r'type nul > "%ENV%\Scripts\pythonw.exe" & rem')
 
 
 @unittest.skipUnless(os.name == "nt", "Windows only")
@@ -29,7 +29,7 @@ class Scripts(unittest.TestCase):
         for f in ("Install Sonora.bat", "Uninstall Sonora.bat", "Start Sonora.bat"):
             s = (ROOT / f).read_text()
             s = s.replace("[Environment]::GetFolderPath('Desktop')", "'" + str(self.root / "desk") + "'")
-            s = s.replace('"%PY%" -m venv .venv', FAKE_VENV)
+            s = s.replace('"%PY%" -m venv "%ENV%"', FAKE_VENV)
             s = s.replace('"%PY%" -m pip install', 'echo   [test] pip install with "%PY%" & rem')
             s = s.replace('"%PY%" -m pip uninstall', 'echo   [test] pip uninstall with "%PY%" & rem')
             s = s.replace('"%PY%" "%~dp0server.py"', 'echo   [test] would start server with "%PY%"')
@@ -37,7 +37,7 @@ class Scripts(unittest.TestCase):
         for d in ("desk", "local", "roaming/Microsoft/Windows/Start Menu/Programs", "home/Music", "bin"):
             (self.root / d).mkdir(parents=True, exist_ok=True)
         self.start_menu = self.root / "roaming/Microsoft/Windows/Start Menu/Programs/Sonora.lnk"
-        self.venv_python = str(self.root / "app" / ".venv" / "Scripts" / "python.exe")
+        self.venv_python = str(self.root / "local" / "Sonora-env" / "Scripts" / "python.exe")
 
     def cleanup(self):
         junction = self.root / "local/Programs/Python/Python3test"
@@ -70,7 +70,7 @@ class Scripts(unittest.TestCase):
         self.assertIn("[test] venv with", out)
         self.assertIn(f'[test] pip install with "{self.venv_python}"', out)   # packages go into Sonora's own copy
         for lnk in (self.root / "desk/Sonora.lnk", self.start_menu):
-            self.assertTrue(self.shortcut_target(lnk).lower().endswith(r".venv\scripts\pythonw.exe"), lnk)
+            self.assertTrue(self.shortcut_target(lnk).lower().endswith(r"sonora-env\scripts\pythonw.exe"), lnk)
         code, out = self.run_bat("Install Sonora.bat", BASE_PATH + [str(PY_DIR)])   # running it again
         self.assertEqual(code, 0, out)
         self.assertNotIn("[test] venv with", out)   # keeps the copy it already made
@@ -86,12 +86,13 @@ class Scripts(unittest.TestCase):
         self.assertIn(f'would start server with "{self.venv_python}"', out)
         code, out = self.run_bat("Uninstall Sonora.bat", path, b"Y\r\nN\r\n")
         self.assertEqual(code, 0, out)
-        self.assertIn("go when you delete this folder", out)
+        self.assertIn("Removed Sonora's own copy of its packages", out)
+        self.assertFalse((self.root / "local" / "Sonora-env").exists())
         self.assertNotIn("[test] pip uninstall", out)
         self.assertEqual(list(self.root.rglob("*.lnk")), [])
 
     def test_uninstall_after_an_older_install_offers_to_remove_its_packages(self):
-        code, out = self.run_bat("Uninstall Sonora.bat", BASE_PATH + [str(PY_DIR)], b"Y\r\nN\r\nY\r\n")   # no .venv
+        code, out = self.run_bat("Uninstall Sonora.bat", BASE_PATH + [str(PY_DIR)], b"Y\r\nN\r\nY\r\n")   # no private copy
         self.assertEqual(code, 0, out)
         self.assertIn("Older versions of Sonora", out)
         self.assertIn("[test] pip uninstall", out)

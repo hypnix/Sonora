@@ -38,8 +38,8 @@ https://github.com/user-attachments/assets/d0111c4b-85ff-404f-86c4-19f752d53964
 2. Double-click **`Install Sonora.bat`**. In one go it:
    - installs **Python 3.13** for your Windows account if you don't already have Python 3.10 or newer (using
      Windows' built-in app installer, winget; it takes a minute or two)
-   - makes Sonora its own private copy of its packages (the `.venv` folder in the Sonora folder), so nothing else
-     on your PC is affected, and installs them (`requirements.txt`: yt-dlp, deno, mutagen, pywebview), each within
+   - makes Sonora its own private copy of its packages (`%LOCALAPPDATA%\Sonora-env`, so nothing else on your PC
+     is affected, and OneDrive never syncs it), and installs them (`requirements.txt`: yt-dlp, deno, mutagen, pywebview), each within
      versions Sonora is tested with (yt-dlp always gets the newest, since it follows YouTube's changes)
    - puts **Sonora** shortcuts on your Desktop and in the Start menu
 
@@ -68,8 +68,8 @@ Wrapped history, settings). Keep it if you might come back: reinstalling picks i
 Desktop and Start menu shortcuts, then asks before each of these (say N to keep it):
 - **your data** in `%LOCALAPPDATA%\Sonora` (playlists, queue, Wrapped history, settings)
 - **your downloaded songs** in `Music\Sonora`
-- **the Python packages** that older versions of Sonora installed into Python itself (newer ones keep them in the
-  `.venv` folder, which goes when you delete the Sonora folder)
+- **the Python packages** that older versions of Sonora installed into Python itself (newer ones keep their own
+  copy in `%LOCALAPPDATA%\Sonora-env`, which the uninstaller always removes)
 
 Then delete the Sonora folder itself. Python itself is never removed (other programs may need it); to remove it
 too, use Settings › Apps › Installed apps.

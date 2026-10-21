@@ -45,8 +45,9 @@ echo   deleted
 :nodownloads
 
 echo.
-if not exist "%~dp0.venv\" goto oldpackages
-echo Sonora's packages are in its own .venv folder here, so they go when you delete this folder.
+if not exist "%LOCALAPPDATA%\Sonora-env\" goto oldpackages
+rd /s /q "%LOCALAPPDATA%\Sonora-env"
+echo Removed Sonora's own copy of its packages (%LOCALAPPDATA%\Sonora-env).
 echo (Python itself stays: remove it from Settings, Apps, Installed apps if you want it gone too.)
 goto keeppackages
 :oldpackages

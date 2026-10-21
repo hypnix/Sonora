@@ -1,7 +1,7 @@
 @echo off
 rem Sets Sonora up on this PC in one step: installs Python if it's missing (with Windows' app installer, winget),
-rem installs the Python packages Sonora needs into its own private copy (the .venv folder here, so nothing else on
-rem this PC is affected), then makes "Sonora" shortcuts on the Desktop and in the Start menu that open the desktop
+rem installs the Python packages Sonora needs into its own private copy (%LOCALAPPDATA%\Sonora-env, so nothing
+rem else on this PC is affected, and OneDrive never syncs it), then makes "Sonora" shortcuts on the Desktop and in the Start menu that open the desktop
 rem app (no console window). Safe to run again.
 setlocal
 cd /d "%~dp0"
@@ -29,16 +29,17 @@ exit /b 1
 
 :havepython
 echo Using Python: %PY%
-if not exist ".venv\Scripts\python.exe" (
-  echo Making Sonora's own copy of its packages, in this folder...
-  "%PY%" -m venv .venv
+set "ENV=%LOCALAPPDATA%\Sonora-env"
+if not exist "%ENV%\Scripts\python.exe" (
+  echo Making Sonora's own copy of its packages, in %ENV% ...
+  "%PY%" -m venv "%ENV%"
   if errorlevel 1 (
     echo That didn't work. Try running this again, or reinstall Python.
     pause
     exit /b 1
   )
 )
-set "PY=%~dp0.venv\Scripts\python.exe"
+set "PY=%ENV%\Scripts\python.exe"
 echo Installing the packages Sonora needs...
 "%PY%" -m pip install -q -U -r requirements.txt --disable-pip-version-check
 if errorlevel 1 (
