@@ -6,9 +6,9 @@ Unlike the tests, this uses the internet. Your own data is never touched (a temp
 import sys
 import time
 
-from helpers import server   # (points Sonora's data folder at a temp folder)
+from helpers import lyrics, spotify, storage, youtube   # (points Sonora's data folder at a temp folder)
 
-server.DATA_DIR.mkdir(parents=True, exist_ok=True)
+storage.DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 PLAYLIST = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"   # Spotify's public "Today's Top Hits"
 results = []
@@ -25,8 +25,8 @@ def check(name, fn):
         print(f"  FAIL  {name}: {e}")
 
 
-def spotify():
-    data = server.get_spotify_tracks(PLAYLIST)
+def check_spotify():
+    data = spotify.get_spotify_tracks(PLAYLIST)
     assert len(data["tracks"]) > 0, "no songs"
     full = "" if not data.get("partial") else " (only the first 100: the full list couldn't be read)"
     check.first = data["tracks"][0]
@@ -35,31 +35,31 @@ def spotify():
 
 def youtube_match():
     t = getattr(check, "first", {"title": "Blinding Lights", "artist": "The Weeknd", "durationMs": 200000})
-    check.match = server._rank_youtube(t["title"], t["artist"], t.get("durationMs", 0))[0]
+    check.match = youtube._rank_youtube(t["title"], t["artist"], t.get("durationMs", 0))[0]
     return f"{t['artist']} - {t['title']} -> {check.match['title']!r}"
 
 
 def youtube_audio():
     vid = getattr(check, "match", {}).get("videoId") or "4NRXx6U8ABQ"
-    info = server.audio_info(vid)
+    info = youtube.audio_info(vid)
     return info["type"]
 
 
 def youtube_search():
-    return f"{len(server.youtube_search('daft punk')['tracks'])} results"
+    return f"{len(youtube.youtube_search('daft punk')['tracks'])} results"
 
 
-def lyrics():
-    found = server.lyrics("Blinding Lights", "The Weeknd", "After Hours", 200)
+def check_lyrics():
+    found = lyrics.lyrics("Blinding Lights", "The Weeknd", "After Hours", 200)
     assert found["synced"] or found["plain"], "no lyrics found"
     return "synced" if found["synced"] else "plain"
 
 
 print("Sonora live check")
-check("Spotify playlist", spotify)
+check("Spotify playlist", check_spotify)
 check("YouTube song match", youtube_match)
 check("YouTube audio (audio-only mode)", youtube_audio)
 check("YouTube search", youtube_search)
-check("Lyrics (LRCLIB)", lyrics)
+check("Lyrics (LRCLIB)", check_lyrics)
 print(f"{sum(results)}/{len(results)} working")
 sys.exit(0 if all(results) else 1)

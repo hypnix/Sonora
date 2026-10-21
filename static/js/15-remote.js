@@ -1,0 +1,108 @@
+// ---------- Remote control (Stream Deck plugin, etc.) ----------
+// Commands arrive from the local server; this window reports what it's playing so a remote can show it.
+var CLIENT_ID = Math.random().toString(36).slice(2, 10);   // var: may be read before this line runs
+const REMOTE = {
+  playpause: () => togglePlay(), play: () => eng.play(), pause: () => eng.pause(),
+  next: () => next(), prev: () => prev(),
+  prevtrack: () => { if (idx > 0) playIndex(idx - 1); else eng.seek(0); },   // always the previous song (dials)
+  volume: v => setVolume(+v), volup: v => setVolume(volume + (+v || 5)), voldown: v => setVolume(volume - (+v || 5)),
+  mute: () => toggleMute(),
+  seek: v => eng.seek(Math.max(0, Math.min(eng.duration() - 1, eng.time() + (+v || 0)))),
+  seekto: v => eng.seek(+v || 0),
+  shuffle: () => smartShuffle(), repeat: () => cycleRepeat(),
+  radio: () => { radioOn = !radioOn; store.set('radio', radioOn); renderQueue(); maybeRadio(); toast(radioOn ? 'Radio on' : 'Radio off'); },
+  video: () => setVideoMode(!(videoMode || videoFallback)), fullscreen: () => fsOpen ? closeFs() : openFs(),
+  vizon: () => remoteViz.start(), vizoff: () => remoteViz.stop(),
+  savesong: v => saveCurrentSong(v),
+};
+// Add the song playing now to a playlist ("saved:<id>" or "spotify:<url>"), once: never twice in the same playlist.
+// The result goes back to the remote in the next now-playing report.
+let lastSave = null;
+async function saveCurrentSong(target) {
+  const t = queue[idx]; if (!t || !target) return;
+  const [kind, ...rest] = String(target).split(':'), key = rest.join(':');
+  let result = 'added', name = '';
+  try {
+    const pl = kind === 'saved' ? await api('/api/playlists/' + key) : await api('/api/playlist?url=' + encodeURIComponent(key));
+    name = pl.name;
+    if (pl.tracks.some(x => songId(x) === songId(t))) result = 'already';
+    else if (kind === 'saved') await api('/api/playlists/' + key, { append: [trackOf(t)] });
+    else lib = await api('/api/library', { playlist: key, append: [trackOf(t)] });
+    toast(result === 'added' ? `Added “${t.title}” to “${name}”` : `“${t.title}” is already in “${name}”`);
+    refreshOpenPl(key); loadLibrary();
+  } catch (e) { result = 'error'; toast(e.message, true); }
+  lastSave = { target, result, name, at: Date.now() };
+  reportNowPlaying();
+}
+// Visualizer levels for a remote (the Stream Deck): 32 bands, ~12 times a second, only while it's showing them
+// and only from the window that's playing. Needs the audio-only mode (YouTube's video player can't be listened to).
+const remoteViz = {
+  timer: 0, freq: null,
+  start() {
+    fx.remote = true;
+    // The audio chain can only start after you've clicked in Sonora; otherwise it starts with your next click or Play.
+    if (!fx.ctx && playing && !videoMode && navigator.userActivation?.hasBeenActive) fx.resume();
+    if (!this.timer) this.timer = setInterval(() => this.tick(), 80);
+  },
+  stop() { fx.remote = false; clearInterval(this.timer); this.timer = 0; },
+  tick() {
+    const an = fx.analyser;
+    if (!an || !playing || videoMode || fx.ctx?.state !== 'running') return;
+    const freq = this.freq || (this.freq = new Uint8Array(an.frequencyBinCount));
+    an.getByteFrequencyData(freq);
+    const n = 32, hzPerBin = fx.ctx.sampleRate / an.fftSize, out = [];
+    for (let i = 0; i < n; i++) {   // log-spaced bands from 40 Hz to 16 kHz, like the on-screen bars
+      const lo = Math.floor(40 * Math.pow(400, i / n) / hzPerBin), hi = Math.max(lo + 1, Math.floor(40 * Math.pow(400, (i + 1) / n) / hzPerBin));
+      let v = 0; for (let k = lo; k < hi && k < freq.length; k++) v = Math.max(v, freq[k]);
+      out.push(Math.round(Math.pow(v / 255, 1.6) * 100));
+    }
+    fetch('/api/viz', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ b: out }), keepalive: true }).catch(() => {});
+  },
+};
+(function listenForRemote() {
+  if (!('EventSource' in window)) return;
+  const es = new EventSource('/api/control/events?id=' + CLIENT_ID);
+  es.onmessage = e => {
+    try { const { action, value } = JSON.parse(e.data); REMOTE[action]?.(value); reportNowPlaying(); }
+    catch (err) { logError(`remote: ${err}`); }
+  };
+  es.onerror = () => { es.close(); setTimeout(listenForRemote, 3000); };   // e.g. the server restarted
+})();
+var npTimer = null;   // var: reportNowPlaying can be called (e.g. by the volume setup) before this line runs
+function reportNowPlaying() {
+  clearTimeout(npTimer);
+  npTimer = setTimeout(() => {
+    const t = queue[idx];
+    const np = {
+      client: CLIENT_ID || '', title: t?.title || '', artist: t?.artist || '', album: t?.album || '', image: artOf(t) || '',
+      playing: !!playing && !!t, volume, volumeMax: maxVolume(), muted: volume === 0, position: Math.round(eng.time() || 0), duration: Math.round(eng.duration() || 0),
+      repeat, radio: radioOn, video: videoMode, index: idx + 1, total: queue.length, lastSave,
+    };
+    fetch('/api/nowplaying', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(np) }).catch(() => {});
+  }, 150);
+}
+setInterval(reportNowPlaying, 10000);   // keeps the position honest (the server moves it on in between)
+
+if ('mediaSession' in navigator) {
+  navigator.mediaSession.setActionHandler('nexttrack', next);
+  navigator.mediaSession.setActionHandler('previoustrack', prev);
+  navigator.mediaSession.setActionHandler('play', () => eng.play());
+  navigator.mediaSession.setActionHandler('pause', () => eng.pause());
+  try { navigator.mediaSession.setActionHandler('seekto', d => eng.seek(d.seekTime)); } catch {}
+}
+document.addEventListener('keydown', e => {
+  if (['INPUT', 'TEXTAREA'].includes(e.target.tagName) || document.querySelector('dialog[open]')) return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.key === 'ArrowRight' && e.shiftKey) next();
+  if (e.key === 'ArrowLeft' && e.shiftKey) prev();
+  if (e.key === '/') { e.preventDefault(); $('filter').focus(); }
+  if (e.key === 'v' || e.key === 'V') setVideoMode(!(videoMode || videoFallback));
+  if (e.key === 'r' || e.key === 'R') cycleRepeat();
+  if (e.key === 'f' || e.key === 'F') fsOpen ? closeFs() : openFs();
+  if (e.key === 'l' || e.key === 'L') fsOpen ? toggleFsLyrics() : toggleLyrics();
+  if (e.key === 'Escape' && fsOpen) closeFs();
+  if (e.key === 'Escape' && !$('wrapped').hidden) closeWrapped();
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setVolume(volume + (e.key === 'ArrowUp' ? 5 : -5)); toast(`Volume ${volume}%`); }
+  if (e.key === 'm' || e.key === 'M') { toggleMute(); toast(volume ? `Volume ${volume}%` : 'Muted'); }
+});
+

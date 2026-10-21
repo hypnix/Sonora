@@ -11,12 +11,15 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 _HOME = tempfile.mkdtemp(prefix="sonora-tests-")
 atexit.register(shutil.rmtree, _HOME, True)
-os.environ["LOCALAPPDATA"] = _HOME   # must be set before server is imported: it decides where the data folder is
+os.environ["LOCALAPPDATA"] = _HOME   # must be set before sonora is imported: it decides where the data folder is
 sys.path.insert(0, str(ROOT))
 
-import server  # noqa: E402
+from sonora import downloads, history, library, lyrics, names, net, radio, remote, spotify, storage, web, youtube  # noqa: E402
 
-assert pathlib.Path(_HOME) in server.DATA_DIR.parents, "tests must never use the real data folder"
+__all__ = ["SonoraTest", "downloads", "history", "library", "lyrics", "names", "net", "radio", "remote",
+           "spotify", "storage", "web", "youtube"]   # the tests import these from here
+
+assert pathlib.Path(_HOME) in storage.DATA_DIR.parents, "tests must never use the real data folder"
 
 _FILES = {"CACHE_FILE": "yt_cache.json", "STATE_FILE": "queue_state.json", "PLAYLISTS_FILE": "playlists.json",
           "PROFILE_FILE": "profile.json", "SETTINGS_FILE": "browser_settings.json", "LIBRARY_FILE": "library.json",
@@ -28,28 +31,28 @@ class SonoraTest(unittest.TestCase):
 
     def setUp(self):
         self.dir = pathlib.Path(tempfile.mkdtemp(dir=_HOME))
-        self.saved = {name: getattr(server, name) for name in (*_FILES, "DATA_DIR", "PLAYLIST_CACHE", "DOWNLOAD_ROOT",
+        self.saved = {name: getattr(storage, name) for name in (*_FILES, "DATA_DIR", "PLAYLIST_CACHE", "DOWNLOAD_ROOT",
                                                                "OLD_DATA_DIR", "OLD_DOWNLOAD_ROOT")}
-        server.DATA_DIR = self.dir
+        storage.DATA_DIR = self.dir
         for name, file in _FILES.items():
-            setattr(server, name, self.dir / file)
-        server.PLAYLIST_CACHE = self.dir / "cache"
-        server.DOWNLOAD_ROOT = self.dir / "Music" / "Sonora"
-        server.OLD_DATA_DIR = self.dir / "old-data"
-        server.OLD_DOWNLOAD_ROOT = self.dir / "old-music"
-        server._state_mem.update(state=None, dirty=False, timer=None)
-        server._listens_memo.update(sig=None, events=[])
-        server._library_memo.update(sig=None, tracks=[])
-        server._known_artists.update(at=0, names=[])
-        server._lyrics_cache = None
-        server._cache = {}
-        server._audio_failed.clear()
-        server._audio_cache.clear()
+            setattr(storage, name, self.dir / file)
+        storage.PLAYLIST_CACHE = self.dir / "cache"
+        storage.DOWNLOAD_ROOT = self.dir / "Music" / "Sonora"
+        storage.OLD_DATA_DIR = self.dir / "old-data"
+        storage.OLD_DOWNLOAD_ROOT = self.dir / "old-music"
+        storage._state_mem.update(state=None, dirty=False, timer=None)
+        history._listens_memo.update(sig=None, events=[])
+        history._library_memo.update(sig=None, tracks=[])
+        youtube._known_artists.update(at=0, names=[])
+        lyrics._lyrics_cache = None
+        youtube._cache = {}
+        youtube._audio_failed.clear()
+        youtube._audio_cache.clear()
 
     def tearDown(self):
-        for t in (server._state_mem.get("timer"), server._save_timer):   # background saves a test set off
+        for t in (storage._state_mem.get("timer"), youtube._save_timer):   # background saves a test set off
             if t:
                 t.cancel()
         for name, value in self.saved.items():
-            setattr(server, name, value)
+            setattr(storage, name, value)
         shutil.rmtree(self.dir, ignore_errors=True)

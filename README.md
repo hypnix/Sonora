@@ -186,8 +186,12 @@ Delete the folder to start fresh.
 | Path | What it is |
 |---|---|
 | `app.py` | the desktop app: runs the server and shows Sonora in its own window (pywebview), plus the mini player |
-| `server.py` | the local server: Spotify playlists, YouTube matching and audio, downloads, radio, lyrics, stats |
-| `static/index.html` | the whole interface (one page, plain HTML / CSS / JavaScript) |
+| `server.py` | starts the local server (`python server.py` is the browser version) |
+| `sonora/` | the server, one file per part: `storage` (data files, safe saving, Sonora's key), `spotify`, `youtube` (matching, audio, search), `library` (saved playlists, pins), `history` (Wrapped, Home), `downloads`, `radio`, `lyrics`, `names` (artist-name rules), `remote` (Stream Deck / taskbar control), `net`, `web` (the web server and its `/api/` addresses) |
+| `static/index.html` | the page's layout |
+| `static/js/` | the player's code, one file per part (`01-core.js` ... `22-extras.js`); the server joins them, in order, into the one script the page loads (`/app.js`) |
+| `static/sonora.css` | the page's look |
+| `static/connect.js` | gives Sonora's key to every request the page makes |
 | `static/mini.html` | the mini player |
 | `taskbar.py`, `taskbar/` | the taskbar preview buttons |
 | `discord_status.py` | Discord status (through the Discord app's local connection) |

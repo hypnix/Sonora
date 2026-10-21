@@ -13,16 +13,16 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 ICON = ROOT / "sonora.ico"
 
-import server  # noqa: E402  (the same server as `python server.py`)
+from sonora import remote, storage, web, youtube  # noqa: E402  (the same server as `python server.py`)
 
-LOG_FILE = server.DATA_DIR / "sonora.log"
-WINDOW_FILE = server.DATA_DIR / "window.json"
+LOG_FILE = storage.DATA_DIR / "sonora.log"
+WINDOW_FILE = storage.DATA_DIR / "window.json"
 
 
 def _quiet_console():
     # pythonw has no console: send prints and errors to a log file instead of nowhere
     if sys.stdout is None or sys.stderr is None:
-        server.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        storage.DATA_DIR.mkdir(parents=True, exist_ok=True)
         log = open(LOG_FILE, "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stdout or log
         sys.stderr = sys.stderr or log
@@ -31,7 +31,7 @@ def _quiet_console():
 def _port_in_use():
     with socket.socket() as s:
         s.settimeout(0.3)
-        return s.connect_ex(("127.0.0.1", server.PORT)) == 0
+        return s.connect_ex(("127.0.0.1", web.PORT)) == 0
 
 
 def _update_tools():
@@ -39,14 +39,14 @@ def _update_tools():
     # Once a day is plenty, so opening Sonora doesn't download anything most of the time. Only yt-dlp is
     # updated here: the other packages stay on the versions in requirements.txt, so an update can't break Sonora.
     import time
-    stamp = server.DATA_DIR / "last_update"
+    stamp = storage.DATA_DIR / "last_update"
     try:
         if time.time() - stamp.stat().st_mtime < 20 * 3600:
             return
     except OSError:
         pass
     try:
-        server._need_ytdlp()   # let it finish loading first, so the update never swaps files mid-import
+        youtube._need_ytdlp()   # let it finish loading first, so the update never swaps files mid-import
     except RuntimeError:
         pass
     python = Path(sys.executable).with_name("python.exe")
@@ -60,10 +60,10 @@ def _update_tools():
 
 
 def _start_server():
-    moved = server.migrate_data()
+    moved = storage.migrate_data()
     if moved:
-        server._load_cache()
-    httpd = server.Server(("127.0.0.1", server.PORT), server.Handler)   # this PC only, and only one copy
+        youtube._load_cache()
+    httpd = web.Server(("127.0.0.1", web.PORT), web.Handler)   # this PC only, and only one copy
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
 
@@ -72,8 +72,8 @@ def _focus_running_app():
     """If Sonora is already open, ask it to come to the front. True if it did."""
     import urllib.request
     try:
-        req = urllib.request.Request(f"http://127.0.0.1:{server.PORT}/api/focus", data=b"{}", method="POST",
-                                     headers={"X-Sonora-Token": server.api_token()})
+        req = urllib.request.Request(f"http://127.0.0.1:{web.PORT}/api/focus", data=b"{}", method="POST",
+                                     headers={"X-Sonora-Token": storage.api_token()})
         return json.loads(urllib.request.urlopen(req, timeout=3).read()).get("ok", False)
     except Exception:
         return False
@@ -117,7 +117,7 @@ def main():
     threading.Thread(target=_update_tools, daemon=True).start()
 
     width, height = _window_size()
-    win = webview.create_window("Sonora", f"http://localhost:{server.PORT}/?app#token={server.api_token()}", width=width, height=height,
+    win = webview.create_window("Sonora", f"http://localhost:{web.PORT}/?app#token={storage.api_token()}", width=width, height=height,
                                 min_size=(900, 600), background_color="#090A0D", text_select=True)
     size = {"width": width, "height": height}
 
@@ -140,8 +140,8 @@ def main():
             import taskbar
             # When this window's server is the one running, the buttons ask it directly (no network calls)
             own = lambda: state["httpd"] is not None
-            taskbar.install(win, server.PORT, now_playing=lambda: server.now_playing() if own() else None,
-                            control=lambda a: own() and bool(server.control(a)), token=server.api_token)
+            taskbar.install(win, web.PORT, now_playing=lambda: remote.now_playing() if own() else None,
+                            control=lambda a: own() and bool(remote.control(a)), token=storage.api_token)
         except Exception as e:
             print("Couldn't add the taskbar buttons:", e)
 
@@ -160,7 +160,7 @@ def main():
         except Exception as e:
             print("Couldn't bring the window forward:", e)
 
-    server.FOCUS_HANDLER = bring_to_front
+    remote.FOCUS_HANDLER = bring_to_front
 
     # The mini player: a small always-on-top window (static/mini.html) that remembers where you put it.
     try:
@@ -227,7 +227,7 @@ def main():
                 # first time: bottom right of the main screen, above the taskbar
                 scr = next((s for s in webview.screens if s.x == 0 and s.y == 0), webview.screens[0])
                 x, y = scr.x + scr.width - w - 24, scr.y + scr.height - h - 72
-            m = webview.create_window("Sonora mini", f"http://localhost:{server.PORT}/mini.html?app#token={server.api_token()}", width=w, height=h,
+            m = webview.create_window("Sonora mini", f"http://localhost:{web.PORT}/mini.html?app#token={storage.api_token()}", width=w, height=h,
                                       x=x, y=y, resizable=False, frameless=True, easy_drag=False, on_top=True,
                                       background_color="#0D0E12")
 
@@ -267,7 +267,7 @@ def main():
             mini["win"] = m
             return True
 
-    server.MINI_HANDLER = toggle_mini
+    remote.MINI_HANDLER = toggle_mini
 
     # Closing: hold the window for a moment so the page can save the queue and settings, then close.
     # (The closing handler runs on the window's own thread, which the page needs, so the save happens on
@@ -286,12 +286,12 @@ def main():
         threading.Thread(target=flush, daemon=True).start()
         done.wait(5)   # never hang on close
         closing["saved"] = True
-        server.MINI_HANDLER = None
+        remote.MINI_HANDLER = None
         close_mini()
         win.destroy()
 
     def on_closing():
-        server.FOCUS_HANDLER = None   # closing: a new Sonora launched now should start fresh, not wait on us
+        remote.FOCUS_HANDLER = None   # closing: a new Sonora launched now should start fresh, not wait on us
         if closing["saved"]:
             return True
         threading.Thread(target=flush_then_close, daemon=True).start()
@@ -303,7 +303,7 @@ def main():
     win.events.minimized += lambda: minimized.update(on=True)
     win.events.restored += lambda: minimized.update(on=False)
     win.events.maximized += lambda: minimized.update(on=False)
-    webview.start(private_mode=False, storage_path=str(server.DATA_DIR / "webview"))
+    webview.start(private_mode=False, storage_path=str(storage.DATA_DIR / "webview"))
 
     # The window is closed: remember its size, save the YouTube matches, stop the server.
     try:
@@ -315,8 +315,8 @@ def main():
     if httpd:
         httpd.shutdown()
         httpd.server_close()   # free the port right away so reopening Sonora works immediately
-    server.flush_state()   # the queue is written shortly after changes; make sure the last ones are on disk
-    server._save_cache()
+    storage.flush_state()   # the queue is written shortly after changes; make sure the last ones are on disk
+    youtube._save_cache()
     os._exit(0)   # don't wait on background work (the tools update); everything is already saved
 
 
