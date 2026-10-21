@@ -169,6 +169,9 @@ of the main **Download ZIP**, and Sonora doesn't need it. Details in [streamdeck
 | `cache/` | copies of Spotify playlists, so they open instantly (re-checked at most every 10 minutes) |
 | `webview/`, `window.json`, `sonora.log` | the desktop app's browser storage, window size / mini player spot, error log |
 
+Each file keeps its previous version next to it as `<name>.bak`. If a file is ever damaged, Sonora sets it aside as
+`<name>.corrupt-<date>` (it never saves over it) and carries on from the `.bak`.
+
 Delete the folder to start fresh.
 
 ## Project layout

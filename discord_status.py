@@ -19,7 +19,12 @@ _connected = False
 
 
 def status(data_dir):
-    return {"configured": bool(_client_id(data_dir)), "connected": _connected}
+    for _ in range(10):
+        try:
+            return {"configured": bool(_client_id(data_dir)), "connected": _connected}
+        except _Busy:
+            time.sleep(0.05)
+    return {"configured": True, "connected": _connected}
 
 
 class _Pipe:
@@ -69,17 +74,25 @@ class _Pipe:
             pass
 
 
+class _Busy(Exception):
+    """A settings file is being saved this instant (Windows refuses to open it meanwhile): check again next time."""
+
+
 def _client_id(data_dir):
     try:
-        return json.loads((data_dir / "discord.json").read_text(encoding="utf-8")).get("clientId", "").strip()
-    except (OSError, ValueError):
+        return str(json.loads((data_dir / "discord.json").read_text(encoding="utf-8")).get("clientId", "")).strip()
+    except PermissionError:
+        raise _Busy() from None
+    except (OSError, ValueError, AttributeError):
         return DISCORD_CLIENT_ID
 
 
 def _enabled(settings_file):
     try:
         return json.loads(json.loads(settings_file.read_text(encoding="utf-8")).get("discord", "false")) is True
-    except (OSError, ValueError, TypeError):
+    except PermissionError:
+        raise _Busy() from None
+    except (OSError, ValueError, TypeError, AttributeError):
         return False
 
 
@@ -127,6 +140,8 @@ def start(now_playing, data_dir, settings_file):
                         act["assets"] = {"large_image": want["image"], "large_text": _short(want["album"] or want["title"])}
                     pipe.activity(act)
                 sent = want
+            except _Busy:
+                pass   # keep everything as it is until the next check
             except (OSError, ValueError) as e:
                 if pipe or "isn't running" not in str(e):
                     print("Discord status:", e)

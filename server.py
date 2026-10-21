@@ -104,12 +104,84 @@ _settings_lock = threading.Lock()
 _state_mem = {"state": None, "dirty": False, "timer": None}   # the queue, kept in memory; written to disk shortly after changes
 
 
+# ---------- Data files (shared by everything below) ----------
+
+_file_locks = {}
+_file_locks_lock = threading.Lock()
+
+
+def _file_lock(path):
+    """One lock per data file, held while reading or replacing it: on Windows a file can't be replaced while
+    it's open, and can't be opened while it's being replaced."""
+    with _file_locks_lock:
+        return _file_locks.setdefault(str(path), threading.RLock())
+
+
+def _retry(fn, tries=8):
+    """Windows briefly refuses a file that something outside Sonora has open (antivirus, backup or search
+    indexing tools): wait a moment and try again, for up to about a second."""
+    for attempt in range(tries):
+        try:
+            return fn()
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(0.03 * (attempt + 1))
+
+
+def _backup(path):
+    return path.with_name(path.name + ".bak")
+
+
+def _read_json(path, default):
+    """A data file's contents. Never loses data: a file that can't be read (damaged, or not the kind of data
+    expected) is set aside as <name>.corrupt-<date> instead of being overwritten by the next save, and the
+    previous version (<name>.bak, kept by _write_json) is used instead."""
+    with _file_lock(path):
+        try:
+            data = json.loads(_retry(lambda: path.read_text(encoding="utf-8")))
+            if default is None or isinstance(data, type(default)):
+                return data
+            damaged = True   # valid JSON, but not what this file holds
+        except FileNotFoundError:
+            damaged = False  # missing: if Sonora stopped between the two renames in _write_json, the .bak is the latest copy
+        except ValueError:
+            damaged = True
+        if damaged:
+            bad = path.with_name(f"{path.name}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}")
+            _retry(lambda: path.replace(bad))
+            print(f"{path.name} couldn't be read; kept it as {bad.name}")
+        try:
+            saved = json.loads(_backup(path).read_text(encoding="utf-8"))
+            if default is not None and not isinstance(saved, type(default)):
+                return default
+        except (FileNotFoundError, ValueError):
+            return default
+        _retry(lambda: shutil.copyfile(_backup(path), path))
+        print(f"Restored {path.name} from its backup")
+        return saved
+
+
+def _write_text_atomic(path, text):
+    """Replace a file in one step (a crash can't leave half a file), keeping the previous version as <name>.bak."""
+    with _file_lock(path):
+        tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            if path.exists():
+                _retry(lambda: os.replace(path, _backup(path)))
+            _retry(lambda: os.replace(tmp, path))
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def _write_json(path, data):
+    _write_text_atomic(path, json.dumps(data))
+
+
 def _state_cached():
     if _state_mem["state"] is None:
-        try:
-            _state_mem["state"] = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        except (FileNotFoundError, ValueError):
-            _state_mem["state"] = {}
+        _state_mem["state"] = _read_json(STATE_FILE, {})
     return _state_mem["state"]
 
 
@@ -124,9 +196,12 @@ def flush_state():
                 return
             data = json.dumps(_state_mem["state"])
             _state_mem["dirty"] = False
-        tmp = STATE_FILE.with_suffix(".tmp")
-        tmp.write_text(data, encoding="utf-8")
-        tmp.replace(STATE_FILE)
+        try:
+            _write_text_atomic(STATE_FILE, data)
+        except OSError:
+            with _state_lock:
+                _state_mem["dirty"] = True   # try again with the next change (or when Sonora closes)
+            raise
 
 
 def _schedule_state_write():
@@ -156,6 +231,12 @@ def migrate_data():
             except OSError as e:   # e.g. the folder is open in File Explorer; try again next start
                 print(f"Couldn't rename {old} to {new.name} yet: {e}")
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    for leftover in [*DATA_DIR.glob("*.tmp"), *DATA_DIR.glob("cache/*.tmp")]:
+        try:   # half-done saves from an interrupted run (the real file is intact); old ones only, in case
+            if time.time() - leftover.stat().st_mtime > 60:   # another copy of Sonora is saving right now
+                leftover.unlink()
+        except OSError:
+            pass
     for name in DATA_FILES:
         old, new = ROOT / name, DATA_DIR / name
         if old.exists() and not new.exists():
@@ -166,10 +247,7 @@ def migrate_data():
 
 def _load_cache():
     global _cache
-    try:
-        _cache = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        _cache = {}
+    _cache = _read_json(CACHE_FILE, {})
     # Video mode used to mark every match YouTube wouldn't embed as wrong, until a song had none left
     # ("Couldn't find ..., skipping"). Forget those once: a song with every match marked wrong.
     rejects = _cache.get("!rejects", {})
@@ -399,9 +477,7 @@ _save_timer = None
 def _save_cache():
     with _cache_lock:
         data = json.dumps(_cache)
-    tmp = CACHE_FILE.with_suffix(".tmp")
-    tmp.write_text(data, encoding="utf-8")
-    tmp.replace(CACHE_FILE)
+    _write_text_atomic(CACHE_FILE, data)
 
 
 def _schedule_cache_save():
@@ -637,18 +713,6 @@ def audio_info(video_id, refresh=False):
 
 # ---------- Saved playlists ----------
 
-def _read_json(path, default):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, ValueError):
-        return default
-
-
-def _write_json(path, data):
-    # a temp file per thread, so two saves of the same file at once can't trip over each other
-    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(data), encoding="utf-8")
-    tmp.replace(path)
 
 
 def _clean_tracks(tracks):
@@ -895,8 +959,8 @@ def _fetch_audio(job, video_id, part_path):
 def _download_song(job, t, number):
     name = _safe_name(f'{t.get("artist", "").split(",")[0].strip()} - {t.get("title", "")}')
     folder = pathlib.Path(job["folder"])
-    if any(folder.glob(f"{glob_escape(name)}.*")):
-        return "skipped"   # already downloaded
+    if any(f.suffix != ".part" for f in folder.glob(f"{glob_escape(name)}.*")):
+        return "skipped"   # already downloaded (a .part is a half-finished one from an interrupted download)
     part = folder / (name + ".part")
     # The matched video first; if YouTube won't hand over its audio, fall back to the next-best match.
     candidates = [(t.get("video") or {}).get("videoId")] if (t.get("video") or {}).get("videoId") else []
@@ -934,6 +998,8 @@ def glob_escape(text):
 def _run_job(job):
     folder = pathlib.Path(job["folder"])
     folder.mkdir(parents=True, exist_ok=True)
+    for leftover in folder.glob("*.part"):   # left by a download that was interrupted (e.g. Sonora was closed)
+        leftover.unlink(missing_ok=True)
     job["state"] = "running"
     names = []
     for n, t in enumerate(job["tracks"], 1):
@@ -944,7 +1010,8 @@ def _run_job(job):
         try:
             result = _download_song(job, t, n)
             job[result] += 1
-            saved = next(folder.glob(glob_escape(_safe_name(f'{t.get("artist", "").split(",")[0].strip()} - {t.get("title", "")}')) + ".*"), None)
+            saved = next((f for f in folder.glob(glob_escape(_safe_name(f'{t.get("artist", "").split(",")[0].strip()} - {t.get("title", "")}')) + ".*")
+                          if f.suffix != ".part"), None)
             if saved:
                 names.append(saved.name)
         except _Cancelled:
@@ -1243,7 +1310,7 @@ def record_listen(body):
         "secs": secs, "duration": int(body.get("duration") or 0), "finished": finished,
         "skipped": not finished and secs < 30,   # bailed out within 30 seconds
     }
-    with _listens_lock, LISTENS_FILE.open("a", encoding="utf-8") as f:
+    with _listens_lock, _retry(lambda: LISTENS_FILE.open("a", encoding="utf-8")) as f:
         f.write(json.dumps(event) + "\n")
     return {"ok": True}
 
@@ -1261,7 +1328,7 @@ def _read_listens():
         return []
     if sig != _listens_memo["sig"]:
         out = []
-        with _listens_lock, LISTENS_FILE.open(encoding="utf-8") as f:
+        with _listens_lock, _retry(lambda: LISTENS_FILE.open(encoding="utf-8")) as f:
             for line in f:
                 try:
                     out.append(json.loads(line))
@@ -1775,7 +1842,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, {"ok": bool(job)})
         if path == "/api/listens":  # "Clear history" in Wrapped
             with _listens_lock:
-                LISTENS_FILE.unlink(missing_ok=True)
+                _retry(lambda: LISTENS_FILE.unlink(missing_ok=True))
             return self._json(200, {"ok": True})
         if not path.startswith("/api/playlists/"):
             return self._json(404, {"error": "not found"})
