@@ -10,7 +10,7 @@ function openPl(kind, key) {
     const p = saved.find(x => x.id === key); if (!p) return;
     plOpen = { kind, key, name: p.name, images: p.images, meta: `${songs(p.count)} · ${fmtLong(p.durationMs / 1000)}`, eyebrow: 'Your playlist' };
   } else {
-    const p = (profile.playlists || []).find(x => x.url === key) || recent.find(x => x.url === key); if (!p) return;
+    const p = spotifyEntry(key); if (!p) return;
     const extra = lib.extras[extrasKey(key)] || 0;
     plOpen = { kind, key, name: p.name, images: [p.image], keep: isYouTube(key), eyebrow: isYouTube(key) ? 'YouTube playlist' : 'Spotify playlist',
       meta: songs(p.count) + (extra ? ` + ${extra} added` : '') + (p.owner ? ' · ' + esc(p.owner) : '') };
@@ -48,7 +48,7 @@ function renderPl() {
   $('plKind').textContent = p.eyebrow;
   $('plName').textContent = p.name;
   $('plMeta').innerHTML = p.meta;
-  const one = p.data?.tracks?.length === 1, mine = p.kind === 'saved' || (profile.playlists || []).some(x => x.url === p.key);
+  const one = p.data?.tracks?.length === 1, mine = isMine(p.kind, p.key);
   const b = (act, ic, title) => `<button class="icon-btn" data-pact="${act}"${act === 'addto' ? ' data-act="addto"' : ''} title="${title}" aria-label="${title}">${icon(ic)}</button>`;
   $('plActions').innerHTML = p.loading ? '' :
     `<button class="play-big" data-pact="play" title="${plPlayTitle()}" aria-label="Play or pause">${plPlayIcon()}</button>` +
@@ -202,7 +202,7 @@ document.addEventListener('paste', e => {
 // Spotify (we can't change them there), so you edit the songs you added here.
 let editing = null;   // { kind, key, name, tracks }
 async function openEdit(kind, key) {
-  const sp = kind === 'spotify' ? (profile.playlists || []).find(p => p.url === key) || recent.find(p => p.url === key) : null;
+  const sp = kind === 'spotify' ? spotifyEntry(key) : null;
   const sv = kind === 'saved' ? saved.find(p => p.id === key) : null;
   if (!sp && !sv) return;
   toast('Opening playlist…');
@@ -218,7 +218,7 @@ async function openEdit(kind, key) {
   $('editName').hidden = !sv; $('editName').value = editing.name;
   $('editFilter').value = ''; $('editFilter').parentElement.hidden = editing.tracks.length < 15;
   $('editDelete').textContent = sv ? 'Delete playlist' : 'Hide from list';
-  $('editDelete').hidden = !sv && !(profile.playlists || []).some(p => p.url === key);
+  $('editDelete').hidden = !sv && !isMine(kind, key);
   renderEditList();
   $('editDlg').showModal();
 }
@@ -266,7 +266,8 @@ $('editDelete').onclick = async () => {
     if (source?.id === ed.key) { source = null; save(); renderQueue(); }
     toast('Playlist deleted'); return loadLibrary();
   }
-  try { profile = await api('/api/profile', { hide: ed.key }); renderLibrary(); toast(`Hid “${ed.name}”. Paste its link in Sync to bring it back`); }
+  const url = (profile.playlists || []).find(p => sameList(p.url, ed.key))?.url || ed.key;   // the link your profile has
+  try { profile = await api('/api/profile', { hide: url }); renderLibrary(); toast(`Hid “${ed.name}”. Paste its link in Sync to bring it back`); }
   catch (e) { toast(e.message, true); }
 };
 $('editName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('editDlg').close('save'); } });
@@ -365,7 +366,7 @@ $('menu').addEventListener('click', async e => {
   try {
     if (spUrl) {
       lib = await api('/api/library', { playlist: spUrl, append: list });
-      toast(`Added ${what} to “${(profile.playlists || []).find(p => p.url === spUrl)?.name || recent.find(p => p.url === spUrl)?.name || 'playlist'}”`);
+      toast(`Added ${what} to “${spotifyEntry(spUrl)?.name || 'playlist'}”`);
       refreshOpenPl(spUrl);
     } else if (id === 'new') {
       const r = await ask({ title: 'New playlist', value: '', ok: 'Create' });

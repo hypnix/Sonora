@@ -28,7 +28,7 @@ function libItem(kind, key, images, name, sub) {
 // The ⋯ menu on a playlist
 function openLibMenu(btn, item) {
   const { kind, key } = item.dataset, pinned = lib.pins.includes(key);
-  const mine = kind === 'saved' || (profile.playlists || []).some(p => p.url === key);
+  const mine = isMine(kind, key);
   const opt = (act, ic, label) => `<button data-lact="${act}">${icon(ic)} ${label}</button>`;
   const m = $('libMenu');
   m.innerHTML = opt('pin', 'pin', pinned ? 'Unpin' : 'Pin to the top') +
@@ -63,6 +63,11 @@ $('libMenu').addEventListener('click', e => {
 
 // Songs you added to a Spotify playlist here: "playlist-<id>" -> count
 const extrasKey = url => { const m = (url || '').match(/(playlist|album)[/:]([A-Za-z0-9]{22})/); return m ? `${m[1]}-${m[2]}` : ''; };
+// The same Spotify playlist, however the link was written (a shared link carries extras like ?si=...)
+const sameList = (a, b) => a === b || (!!extrasKey(a) && extrasKey(a) === extrasKey(b));
+const spotifyEntry = key => (profile.playlists || []).find(p => sameList(p.url, key)) || recent.find(p => sameList(p.url, key));
+// Yours to edit: a saved playlist, or one of the Spotify playlists on your profile
+const isMine = (kind, key) => kind === 'saved' || (profile.playlists || []).some(p => sameList(p.url, key));
 let libFilter = store.get('libFilter', 'all'), libQ = '';
 function renderLibrary() {
   const q = libQ.trim().toLowerCase(), hit = x => !q || x.name.toLowerCase().includes(q);
