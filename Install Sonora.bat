@@ -30,6 +30,13 @@ exit /b 1
 :havepython
 echo Using Python: %PY%
 set "ENV=%LOCALAPPDATA%\Sonora-env"
+rem The copy is tied to the Python it was made from: if that Python was removed or replaced, make a new one
+if not exist "%ENV%\Scripts\python.exe" goto makeenv
+"%ENV%\Scripts\python.exe" -c "import sys" >nul 2>&1
+if not errorlevel 1 goto haveenv
+echo Sonora's copy of its packages stopped working (Python was probably updated or removed). Making a new one...
+rd /s /q "%ENV%"
+:makeenv
 if not exist "%ENV%\Scripts\python.exe" (
   echo Making Sonora's own copy of its packages, in %ENV% ...
   "%PY%" -m venv "%ENV%"
@@ -39,6 +46,7 @@ if not exist "%ENV%\Scripts\python.exe" (
     exit /b 1
   )
 )
+:haveenv
 set "PY=%ENV%\Scripts\python.exe"
 echo Installing the packages Sonora needs...
 "%PY%" -m pip install -q -U -r requirements.txt --disable-pip-version-check

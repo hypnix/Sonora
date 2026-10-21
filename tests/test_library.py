@@ -205,6 +205,7 @@ class Titles(unittest.TestCase):
     def test_artist_names_that_look_like_two_artists(self):
         cases = {"Tyler, The Creator": "tyler, the creator", "Tyler, The Creator, Kali Uchis": "tyler, the creator",
                  "Lil Nas X": "lil nas x", "Lil Nas X, Jack Harlow": "lil nas x", "Lil Nas X & Jack Harlow": "lil nas x",
+                 "Lil Nas X x Billy Ray Cyrus": "lil nas x",
                  "Earth, Wind & Fire": "earth, wind & fire", "Tyler Childers": "tyler childers", "": ""}
         for name, want in cases.items():
             self.assertEqual(names._main_artist(name), want, name)

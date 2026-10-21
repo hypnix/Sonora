@@ -69,6 +69,50 @@ Filename: "{app}\Sonora.exe"; Description: "Open {#AppName} now"; Flags: nowait 
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+const
+  WebView2Id = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';   // Microsoft Edge WebView2 Runtime
+  WebView2Download = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703';   // Microsoft's small WebView2 installer
+
+function HasWebView2(Root: Integer; Key: String): Boolean;
+var
+  Version: String;
+begin
+  Result := RegQueryStringValue(Root, Key + WebView2Id, 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+// Sonora's window is drawn by Microsoft Edge WebView2. It comes with Windows 11 and with Edge on most Windows 10 PCs,
+// but not all: without it Sonora installs fine but its window can't open.
+function WebView2Installed(): Boolean;
+begin
+#ifdef ForceNoWebView2
+  Result := False;   // (test builds only: try the "missing" path)
+#else
+  Result := HasWebView2(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\') or
+            HasWebView2(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\') or
+            HasWebView2(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\');
+#endif
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ErrorCode: Integer;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    if WebView2Installed() then
+      Log('WebView2: installed')
+    else
+    begin
+      Log('WebView2: missing');
+      if not WizardSilent() then
+        if MsgBox('Sonora''s window needs Microsoft Edge WebView2, which isn''t on this PC yet.' + #13#10 + #13#10 +
+                  'Download it from Microsoft now? It''s free and installs in about a minute. Then open Sonora.',
+                  mbConfirmation, MB_YESNO) = IDYES then
+          ShellExec('open', WebView2Download, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+    end;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;

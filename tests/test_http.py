@@ -99,6 +99,19 @@ class Http(SonoraTest):
         self.assertEqual(storage.api_token(), first)
         self.assertGreaterEqual(len(first), 24)
 
+    def test_key_survives_a_briefly_locked_file(self):
+        first = storage.api_token()
+        storage._token.update(path=None)
+        real, calls = storage.pathlib.Path.read_text, []
+
+        def locked_once(path, *a, **k):
+            if path.name == "api_token" and not calls:
+                calls.append(1)
+                raise PermissionError("in use")
+            return real(path, *a, **k)
+        with mock.patch.object(storage.pathlib.Path, "read_text", locked_once):
+            self.assertEqual(storage.api_token(), first)   # same key, not a new one that would lock out other windows
+
     # ---- settings ----
     def test_settings_changes_merge_instead_of_replacing(self):
         self.ask("POST", "/api/settings", {"set": {"volume": "70", "eqOn": "true"}})

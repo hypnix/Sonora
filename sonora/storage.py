@@ -169,9 +169,9 @@ def api_token():
     path = DATA_DIR / "api_token"
     if _token["path"] != path:
         value = ""
-        try:
-            value = path.read_text(encoding="utf-8").strip()
-        except OSError:
+        try:   # (retried: antivirus can hold the file for a moment, and a new key would lock out the other windows)
+            value = _retry(lambda: path.read_text(encoding="utf-8")).strip()
+        except FileNotFoundError:
             pass
         if not re.fullmatch(r"[\w-]{24,}", value):
             DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -181,7 +181,7 @@ def api_token():
                     f.write(value)
             except FileExistsError:
                 time.sleep(0.2)
-                value = path.read_text(encoding="utf-8").strip() or value
+                value = _retry(lambda: path.read_text(encoding="utf-8")).strip() or value
         _token.update(path=path, value=value)
     return _token["value"]
 

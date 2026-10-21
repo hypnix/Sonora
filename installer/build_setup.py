@@ -45,6 +45,7 @@ def run(*cmd, **kw):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", action="store_true", help='build "Sonora Test Setup.exe", which installs under another name')
+    ap.add_argument("--no-webview2", action="store_true", help="(test builds) act as if WebView2 were missing")
     args = ap.parse_args()
     v = version()
     iscc = find_iscc()
@@ -53,6 +54,8 @@ def main():
     if not py.exists():
         run(sys.executable, "-m", "venv", WORK / "env")
     run(py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-U", "-r", ROOT / "requirements.txt", "pyinstaller")
+    lock = WORK / "packages-in-this-build.txt"   # exactly which versions went into this build, for reference
+    lock.write_text(subprocess.run([str(py), "-m", "pip", "freeze"], capture_output=True, text=True).stdout, encoding="utf-8")
 
     nums = (v.split(".") + ["0", "0", "0"])[:4]
     (HERE / "version_info.txt").write_text(f"""VSVersionInfo(
@@ -70,7 +73,7 @@ def main():
 
     out = ROOT / "dist"
     out.mkdir(exist_ok=True)
-    defines = [f"/DAppVersion={v}", f"/DDistDir={WORK / 'dist' / 'Sonora'}", f"/DOutDir={out}"] + (["/DTestBuild=1"] if args.test else [])
+    defines = [f"/DAppVersion={v}", f"/DDistDir={WORK / 'dist' / 'Sonora'}", f"/DOutDir={out}"] + (["/DTestBuild=1"] if args.test else []) +         (["/DForceNoWebView2=1"] if args.test and args.no_webview2 else [])
     run(iscc, "/Q", *defines, HERE / "sonora.iss")
     setup = out / ("Sonora Test Setup.exe" if args.test else "Sonora Setup.exe")
     print(f"\nBuilt {setup} ({setup.stat().st_size / 1e6:.0f} MB), version {v}")

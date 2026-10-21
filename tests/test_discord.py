@@ -111,6 +111,29 @@ class DiscordStatus(unittest.TestCase):
         with self.assertRaises(ValueError):
             pipe.activity(discord_status._activity({"title": "Song", "artist": "", "image": "", "album": "", "start": 0, "dur": 0}))
 
+    def test_pings_are_answered_even_when_nothing_is_being_asked(self):
+        def script(f):
+            f.read()
+            f.send(1, {"cmd": "DISPATCH", "evt": "READY", "data": {}})
+            f.send(3, {"ping": 7})                      # Sonora isn't asking for anything right now
+            f.read()                                    # but still has to answer
+        fake = FakeDiscord(script)
+        pipe = self.connect(fake)
+        deadline = time.time() + 5
+        while time.time() < deadline and len(fake.log) < 2:
+            pipe.poll()
+            time.sleep(0.05)
+        self.assertEqual([op for op, _ in fake.log], [0, 4])   # handshake, then the pong
+
+    def test_settings_are_read_through_sonoras_reader(self):
+        calls = []
+        saved = dict(discord_status._reader)
+        self.addCleanup(discord_status._reader.update, saved)
+        discord_status._reader["read"] = lambda path, default: calls.append(path.name) or {"discord": "true", "clientId": "1"}
+        self.assertTrue(discord_status._enabled(storage.DATA_DIR / "browser_settings.json"))
+        self.assertEqual(discord_status._client_id(storage.DATA_DIR), "1")
+        self.assertEqual(calls, ["browser_settings.json", "discord.json"])
+
     def test_status_text_is_never_blank(self):
         act = discord_status._activity({"title": " ", "artist": "", "image": "http://x", "album": "", "start": 5, "dur": 0})
         self.assertEqual((act["details"], act["state"]), ("Unknown song", "Unknown artist"))

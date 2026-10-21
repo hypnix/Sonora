@@ -15,6 +15,7 @@ WIN = os.environ.get("SystemRoot", r"C:\Windows")
 BASE_PATH = [os.path.join(WIN, "System32"), WIN, os.path.join(WIN, "System32", "WindowsPowerShell", "v1.0")]
 FAKE_VENV = (r'echo   [test] venv with "%PY%" & mkdir "%ENV%\Scripts" 2>nul & type nul > "%ENV%\Scripts\python.exe" & '
              r'type nul > "%ENV%\Scripts\pythonw.exe" & rem')
+CHECK = r'"%ENV%\Scripts\python.exe" -c "import sys" >nul 2>&1'   # the private copy's health check
 
 
 @unittest.skipUnless(os.name == "nt", "Windows only")
@@ -26,8 +27,18 @@ class Scripts(unittest.TestCase):
         app.mkdir()
         for f in ("requirements.txt", "sonora.ico"):
             shutil.copy(ROOT / f, app / f)
+        self.write_scripts()
+        for d in ("desk", "local", "roaming/Microsoft/Windows/Start Menu/Programs", "home/Music", "bin"):
+            (self.root / d).mkdir(parents=True, exist_ok=True)
+        self.start_menu = self.root / "roaming/Microsoft/Windows/Start Menu/Programs/Sonora.lnk"
+        self.venv_python = str(self.root / "local" / "Sonora-env" / "Scripts" / "python.exe")
+
+    def write_scripts(self, copy_works=True):
+        app = self.root / "app"
         for f in ("Install Sonora.bat", "Uninstall Sonora.bat", "Start Sonora.bat"):
             s = (ROOT / f).read_text()
+            assert CHECK in s or f == "Uninstall Sonora.bat", f
+            s = s.replace(CHECK, "ver >nul" if copy_works else "cmd /c exit 1")
             s = s.replace("[Environment]::GetFolderPath('Desktop')", "'" + str(self.root / "desk") + "'")
             s = s.replace('"%PY%" -m venv "%ENV%"', FAKE_VENV)
             s = s.replace('"%PY%" -m pip install', 'echo   [test] pip install with "%PY%" & rem')
@@ -36,10 +47,6 @@ class Scripts(unittest.TestCase):
             s = s.replace("& $env:PY (Join-Path (Get-Location) 'taskbar.py') --app-id $s.FullName",
                           "Write-Host ('  [test] app id on ' + $s.FullName)")
             (app / f).write_bytes(s.replace("\r\n", "\n").replace("\n", "\r\n").encode())
-        for d in ("desk", "local", "roaming/Microsoft/Windows/Start Menu/Programs", "home/Music", "bin"):
-            (self.root / d).mkdir(parents=True, exist_ok=True)
-        self.start_menu = self.root / "roaming/Microsoft/Windows/Start Menu/Programs/Sonora.lnk"
-        self.venv_python = str(self.root / "local" / "Sonora-env" / "Scripts" / "python.exe")
 
     def cleanup(self):
         junction = self.root / "local/Programs/Python/Python3test"
@@ -77,6 +84,17 @@ class Scripts(unittest.TestCase):
         code, out = self.run_bat("Install Sonora.bat", BASE_PATH + [str(PY_DIR)])   # running it again
         self.assertEqual(code, 0, out)
         self.assertNotIn("[test] venv with", out)   # keeps the copy it already made
+
+    def test_a_broken_private_copy_is_made_again(self):
+        self.run_bat("Install Sonora.bat", BASE_PATH + [str(PY_DIR)])
+        self.write_scripts(copy_works=False)   # e.g. the Python it was made from was removed
+        code, out = self.run_bat("Start Sonora.bat", BASE_PATH + [str(PY_DIR)])
+        self.assertEqual(code, 1)
+        self.assertIn("Run Install Sonora.bat again", out)
+        code, out = self.run_bat("Install Sonora.bat", BASE_PATH + [str(PY_DIR)])
+        self.assertEqual(code, 0, out)
+        self.assertIn("stopped working", out)
+        self.assertIn("[test] venv with", out)   # made again
 
     def test_no_python_winget_installs_it_then_start_and_uninstall_work(self):
         self.fake_winget(installs=True)

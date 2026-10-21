@@ -40,7 +40,7 @@ def _update_tools():
     # Once a day is plenty, so opening Sonora doesn't download anything most of the time. Only yt-dlp is
     # updated here: the other packages stay on the versions in requirements.txt, so an update can't break Sonora.
     import time
-    stamp = storage.DATA_DIR / "last_update"
+    stamp = storage.DATA_DIR / ("last_update_app" if updates.FROZEN else "last_update")   # (each kind of install keeps its own)
     try:
         if time.time() - stamp.stat().st_mtime < 20 * 3600:
             return

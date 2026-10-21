@@ -1,8 +1,18 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "PY=%LOCALAPPDATA%\Sonora-env\Scripts\python.exe"
-if not exist "%PY%" call :findpython
+set "ENV=%LOCALAPPDATA%\Sonora-env"
+set "PY=%ENV%\Scripts\python.exe"
+if not exist "%PY%" goto nocopy
+"%ENV%\Scripts\python.exe" -c "import sys" >nul 2>&1
+if not errorlevel 1 goto ready
+echo Sonora's copy of its packages stopped working (Python was probably updated or removed).
+echo Run Install Sonora.bat again to fix it.
+pause
+exit /b 1
+:nocopy
+call :findpython
+:ready
 if not defined PY (
   echo Python isn't installed. Run Install Sonora.bat first.
   pause

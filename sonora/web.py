@@ -522,6 +522,6 @@ def _start_extras():
     threading.Thread(target=warm_up, daemon=True, name="load-yt-dlp").start()
     try:
         import discord_status
-        discord_status.start(remote.now_playing, storage.DATA_DIR, storage.SETTINGS_FILE)
+        discord_status.start(remote.now_playing, storage.DATA_DIR, storage.SETTINGS_FILE, storage._read_json)
     except Exception as e:
         print("Discord status unavailable:", e)

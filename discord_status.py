@@ -59,10 +59,13 @@ class _Pipe:
         data = json.dumps(payload).encode()
         self.f.write(struct.pack("<II", op, len(data)) + data)
 
-    def recv(self):
+    def recv(self, wait=True):
         """The next message from Discord. Answers Discord's pings along the way (unanswered, Discord drops the
-        connection), and treats Discord closing the connection as an error."""
+        connection), and treats Discord closing the connection as an error. wait=False: None once nothing more has
+        arrived (after a ping there may be no other message coming)."""
         while True:
+            if not wait and not self._waiting():
+                return None
             op, n = struct.unpack("<II", self._read(8))
             payload = json.loads(self._read(n) or b"{}")
             if op == 3:     # PING
@@ -72,17 +75,27 @@ class _Pipe:
                 raise OSError(f"Discord closed the connection: {payload.get('message') or payload}")
             return op, payload
 
+    def _waiting(self):
+        """How many bytes Discord has sent that haven't been read yet."""
+        waiting = wintypes.DWORD(0)
+        if not _kernel32.PeekNamedPipe(msvcrt.get_osfhandle(self.f.fileno()), None, 0, None, ctypes.byref(waiting), None):
+            raise OSError("Discord closed the connection")
+        return waiting.value
+
+    def poll(self):
+        """Handle whatever Discord sent while Sonora wasn't asking for anything: mainly its pings, which need an
+        answer or Discord drops the connection (and the status with it)."""
+        while self._waiting():
+            self.recv(wait=False)
+
     def _read(self, n, timeout=10):
         """Exactly n bytes, waiting at most `timeout` seconds. Only reads what Discord has already sent (a plain
         read would wait forever if Discord never answers, and Discord status would quietly stop for good)."""
         out, deadline = b"", time.time() + timeout
-        handle = msvcrt.get_osfhandle(self.f.fileno())
         while len(out) < n:
-            waiting = wintypes.DWORD(0)
-            if not _kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(waiting), None):
-                raise OSError("Discord closed the connection")
-            if waiting.value:
-                chunk = self.f.read(min(waiting.value, n - len(out)))
+            waiting = self._waiting()
+            if waiting:
+                chunk = self.f.read(min(waiting, n - len(out)))
                 if not chunk:
                     raise OSError("Discord closed the connection")
                 out += chunk
@@ -113,21 +126,33 @@ class _Busy(Exception):
     """A settings file is being saved this instant (Windows refuses to open it meanwhile): check again next time."""
 
 
-def _client_id(data_dir):
+_reader = {"read": None}   # Sonora's safe file reader (storage._read_json), set by start()
+
+
+def _load(path):
+    """A small JSON file. Through Sonora's reader when there is one: it waits for a save in progress, during which
+    the file is briefly missing (read directly, that looked like "Discord status is off")."""
+    if _reader["read"]:
+        return _reader["read"](path, {})
     try:
-        return str(json.loads((data_dir / "discord.json").read_text(encoding="utf-8")).get("clientId", "")).strip()
+        return json.loads(path.read_text(encoding="utf-8"))
     except PermissionError:
         raise _Busy() from None
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError):
+        return {}
+
+
+def _client_id(data_dir):
+    try:
+        return str(_load(data_dir / "discord.json").get("clientId", "") or DISCORD_CLIENT_ID).strip()
+    except (AttributeError, TypeError):
         return DISCORD_CLIENT_ID
 
 
 def _enabled(settings_file):
     try:
-        return json.loads(json.loads(settings_file.read_text(encoding="utf-8")).get("discord", "false")) is True
-    except PermissionError:
-        raise _Busy() from None
-    except (OSError, ValueError, TypeError, AttributeError):
+        return json.loads(_load(settings_file).get("discord", "false")) is True
+    except (ValueError, TypeError, AttributeError):
         return False
 
 
@@ -150,8 +175,16 @@ def _activity(want, full=True):
     return act
 
 
-def start(now_playing, data_dir, settings_file):
-    """Runs in the background for as long as Sonora does."""
+def start(now_playing, data_dir, settings_file, read_json=None):
+    """Runs in the background for as long as Sonora does. read_json: Sonora's safe file reader."""
+    _reader["read"] = read_json
+    last_error = {"text": None}
+
+    def log(text):   # each problem once (until something works again), not every 15 seconds
+        if text != last_error["text"]:
+            print("Discord status:", text)
+            last_error["text"] = text
+
     def loop():
         global _connected
         pipe, sent, retry_at = None, None, 0
@@ -169,6 +202,7 @@ def start(now_playing, data_dir, settings_file):
                     if time.time() < retry_at:
                         continue
                     pipe, sent = _Pipe(client_id), None
+                pipe.poll()   # answer Discord's pings, even when there's nothing new to show
                 np = now_playing()
                 want = None
                 if np.get("open") and np.get("playing") and np.get("title"):
@@ -184,20 +218,23 @@ def start(now_playing, data_dir, settings_file):
                     try:
                         pipe.activity(_activity(want))
                     except ValueError as e:   # Discord turned it down: say what, and show the simple version instead
-                        print("Discord status: Discord turned down", {k: want[k] for k in ("title", "artist", "image")},
-                              "-", e, "- showing it without the cover and end time")
-                        pipe.activity(_activity(want, full=False))
+                        log(f"Discord turned down {want['title']} - {want['artist']} ({e}); showing it without the cover and end time")
+                        try:
+                            pipe.activity(_activity(want, full=False))
+                        except ValueError as e2:   # (not retried: it would only be turned down again)
+                            log(f"Discord turned down {want['title']} - {want['artist']} again ({e2}); not showing this song")
                 sent = want
+                last_error["text"] = None
             except _Busy:
                 pass   # keep everything as it is until the next check
             except (OSError, ValueError) as e:
                 if pipe or "isn't running" not in str(e):
-                    print("Discord status:", e)
+                    log(str(e))
                 if pipe:
                     pipe.close()
                 pipe, sent, retry_at = None, None, time.time() + 15   # try again in a bit (e.g. Discord opens later)
             except Exception as e:
-                print("Discord status:", e)
+                log(repr(e))
             finally:
                 _connected = pipe is not None
 

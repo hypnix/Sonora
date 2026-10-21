@@ -24,7 +24,10 @@
   window.sonoraUrl = withKey;   // for addresses the page hands to the browser itself, like an <audio> source
 
   const realFetch = window.fetch.bind(window);
-  window.fetch = (input, init) => realFetch(typeof input === 'string' ? withKey(input) : input, init);
+  window.fetch = (input, init) => realFetch(typeof input === 'string' ? withKey(input) : input, init).then(r => {
+    if (r.status === 401 && typeof input === 'string' && isApi(input)) showConnect();   // the key changed meanwhile
+    return r;
+  });
   const realOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url, ...rest) { return realOpen.call(this, method, withKey(url), ...rest); };
   if (navigator.sendBeacon) {
@@ -46,9 +49,10 @@
     ok = x.status === 200;
   } catch {}
   window.SONORA_CONNECTED = ok;
-  if (ok) return;
 
-  const show = () => {
+  function showConnect() {   // (also when the key stops working while this tab is open, e.g. the data folder was reset)
+    if (document.getElementById('sonoraConnect')) return;
+    if (!document.body) return addEventListener('DOMContentLoaded', showConnect);
     const d = document.createElement('div');
     d.id = 'sonoraConnect';
     d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;' +
@@ -64,7 +68,7 @@
         .then(() => { d.querySelector('#sonoraConnectMsg').textContent = 'Sonora opened in a new tab. This one will reload once it’s connected.'; })
         .catch(() => { d.querySelector('#sonoraConnectMsg').textContent = 'Sonora isn’t running. Open it from its shortcut.'; });
     };
-  };
-  if (document.body) show(); else addEventListener('DOMContentLoaded', show);
-  addEventListener('storage', e => { if (e.key === KEY && e.newValue) location.reload(); });   // the new tab connected
+  }
+  addEventListener('storage', e => { if (e.key === KEY && e.newValue && e.newValue !== token) location.reload(); });   // a new tab connected
+  if (!ok) showConnect();
 })();

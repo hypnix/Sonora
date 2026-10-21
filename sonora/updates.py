@@ -3,8 +3,10 @@
 YouTube changes often and yt-dlp releases follow, so Sonora.exe ships yt-dlp (and yt-dlp-ejs, which it needs) as
 plain Python files instead of building them in. Once a day it checks PyPI (where pip gets them too) for a newer
 release, downloads it, checks it against the sha256 PyPI lists, and unpacks it into the data folder; the next
-start uses it. If a new copy ever fails to load, Sonora goes back to the one it came with.
+start uses it. It only takes releases that have been out for two days (a bad release is usually pulled by then).
+If a new copy ever fails to load, Sonora goes back to the one it came with.
 The source version (python app.py) updates yt-dlp with pip instead (see app.py)."""
+import datetime
 import hashlib
 import io
 import json
@@ -103,16 +105,36 @@ def _unpack(wheel, package, dest):
             target.write_bytes(wheel.read(item))
 
 
+SETTLE_HOURS = 48
+
+
+def _settled_release(releases, current):
+    """(version, files) of the newest release that's newer than `current` and has been out for SETTLE_HOURS, else
+    (None, None). Waiting a couple of days means a bad release (say, from a hijacked account) has usually been
+    noticed and pulled before Sonora would ever download it. Pulled ("yanked") releases are skipped."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    for version in sorted(releases, key=_version, reverse=True):
+        if _version(version) <= current:
+            break
+        files = [f for f in releases[version] if not f.get("yanked")]
+        if not files or not re.fullmatch(r"[\d.]+", version):   # (no pre-releases)
+            continue
+        uploaded = min(datetime.datetime.fromisoformat(f["upload_time_iso_8601"].replace("Z", "+00:00")) for f in files)
+        if (now - uploaded).total_seconds() >= SETTLE_HOURS * 3600:
+            return version, files
+    return None, None
+
+
 def update_ytdlp():
     """Download a newer yt-dlp if there is one (used from the next start). Returns its version, or None."""
     if not FROZEN:
         return None
     yt_dlp = import_ytdlp()
     meta = _pypi("yt-dlp")
-    latest = meta["info"]["version"]
-    if _version(latest) <= _version(yt_dlp.version.__version__):
+    latest, files = _settled_release(meta["releases"], _version(yt_dlp.version.__version__))
+    if not latest:
         return None
-    main = _wheel(meta["urls"])
+    main = _wheel(files)
     # the yt-dlp-ejs version this release asks for (its "default" extra pins one exactly)
     info = next(n for n in main.namelist() if n.endswith(".dist-info/METADATA"))
     pin = re.search(r"^Requires-Dist: yt-dlp-ejs==([\w.]+)", main.read(info).decode("utf-8", "replace"), re.M)

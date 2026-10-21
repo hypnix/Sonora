@@ -17,11 +17,19 @@ def _first_artist(artist):
     return artist.split(",")[0].strip()
 
 
+# Names that contain a word Sonora would otherwise read as "featuring" ("Lil Nas X x Billy Ray Cyrus")
+_WHOLE_NAMES = ("lil nas x",)
+
+
 def _main_artist(name):
     """'Juice WRLD ft. Halsey' / 'Juice WRLD & The Weeknd' / 'Juice WRLD x Marshmello' -> 'juice wrld' (so features
     don't count as a new artist). An "x" only joins two artists when a name follows it, so 'Lil Nas X' stays whole."""
     first = _first_artist(name)
-    if first.lower() in _COMMA_NAMES:
-        return first.lower()
+    low = first.lower()
+    if low in _COMMA_NAMES:
+        return low
+    for whole in _WHOLE_NAMES:
+        if low == whole or low.startswith(whole + " "):
+            return whole
     return re.split(r"\s*(?:&|\bft\.?|\bfeat\.?|\bfeaturing\b|\bwith\b)\s*|\s+x\s+(?=\w)", first, maxsplit=1,
                     flags=re.I)[0].strip().lower()
