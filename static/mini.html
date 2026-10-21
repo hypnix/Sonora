@@ -110,7 +110,9 @@
   <ul id="plList"></ul>
 </div>
 <div class="msg" id="msg"></div>
+<script src="/connect.js"></script>
 <script>
+if (!window.SONORA_CONNECTED) throw new Error('Not connected to Sonora yet: the Connect screen is showing');   // see connect.js
 const $ = id => document.getElementById(id);
 const IN_APP = new URLSearchParams(location.search).has('app');
 const ICO = (d, extra = '') => `<svg class="ico" viewBox="0 0 24 24">${d}${extra}</svg>`;

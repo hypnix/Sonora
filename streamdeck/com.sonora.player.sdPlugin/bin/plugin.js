@@ -77,11 +77,25 @@ class Socket {
 }
 
 // ---------- Sonora ----------
-function sonora(method, route, body) {
+// Sonora only answers requests that carry its key, which it keeps in its data folder (only your Windows account can
+// read it). Read again whenever Sonora says no, in case it was just created.
+const TOKEN_FILE = path.join(process.env.SONORA_DATA || path.join(process.env.LOCALAPPDATA || '', 'Sonora'), 'api_token');
+let token = null;
+function sonoraKey(fresh = false) {
+  if (token === null || fresh) { try { token = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch { token = ''; } }
+  return token;
+}
+
+function sonora(method, route, body, retried = false) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : null;
-    const req = http.request({ ...SONORA, path: route, method, timeout: 3000,
-      headers: data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {} }, res => {
+    const headers = { 'X-Sonora-Token': sonoraKey() };
+    if (data) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) });
+    const req = http.request({ ...SONORA, path: route, method, timeout: 3000, headers }, res => {
+      if (res.statusCode === 401 && !retried) {   // the key changed (or didn't exist yet): read it again, once
+        res.resume(); sonoraKey(true);
+        return sonora(method, route, body, true).then(resolve, reject);
+      }
       let text = '';
       res.on('data', c => text += c);
       res.on('end', () => {
@@ -357,7 +371,7 @@ function vizConnect() {
     viz.req = null;
     if (vizWanted() && !viz.retry) viz.retry = setTimeout(() => { viz.retry = null; vizConnect(); }, 2000);
   };
-  viz.req = http.get({ ...SONORA, path: '/api/viz/stream' }, res => {
+  viz.req = http.get({ ...SONORA, path: '/api/viz/stream', headers: { 'X-Sonora-Token': sonoraKey(true) } }, res => {
     let buf = '';
     res.setEncoding('utf8');
     res.on('data', chunk => {

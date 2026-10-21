@@ -12,7 +12,7 @@ try:
 except Exception:
     DENO = None
 
-CHECK = """for (const f of Deno.args) { try { new Function(Deno.readTextFileSync(f)); }
+CHECK = """for (const f of Deno.args) { try { new Function(Deno.readTextFileSync(f).replace(/^#!.*/, '')); }
   catch (e) { console.log(f + ': ' + e.message); Deno.exit(1); } }"""
 
 
@@ -28,9 +28,11 @@ class PageScripts(unittest.TestCase):
                 f = Path(tmp) / (page + ".js")
                 f.write_text("\n;\n".join(scripts), encoding="utf-8")
                 files.append(str(f))
+            files.append(str(ROOT / "static" / "connect.js"))
+            files.append(str(ROOT / "streamdeck" / "com.sonora.player.sdPlugin" / "bin" / "plugin.js"))
             check = Path(tmp) / "check.js"
             check.write_text(CHECK, encoding="utf-8")
-            r = subprocess.run([DENO, "run", "--quiet", f"--allow-read={tmp}", str(check), *files],
+            r = subprocess.run([DENO, "run", "--quiet", f"--allow-read={tmp},{ROOT}", str(check), *files],
                                capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 

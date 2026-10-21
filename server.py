@@ -4,15 +4,18 @@ Run:  python server.py   then open http://localhost:8765   (the desktop app, app
 Needs the packages in requirements.txt (yt-dlp for audio, search and downloads; mutagen for tags).
 
 Only this PC can reach it: it listens on 127.0.0.1, answers only requests addressed to localhost /
-127.0.0.1, and refuses requests that web pages from other sites send to it (see Handler._allowed).
+127.0.0.1, refuses requests that web pages from other sites send to it, and its API answers only requests that
+carry Sonora's key (kept in the data folder, which other Windows accounts can't read). See Handler._allowed.
 """
 import datetime
+import hmac
 import json
 import pathlib
 import queue
 import os
 import random
 import re
+import secrets
 import shutil
 import socket
 import sys
@@ -228,6 +231,35 @@ _listens_lock = threading.Lock()
 _profile_lock = threading.Lock()   # profile.json is updated by Sync and by background playlist refreshes
 
 
+# ---------- Sonora's key ----------
+# Every API request must carry this random key (X-Sonora-Token header, or ?t= where a header can't be set, like an
+# <audio> source). Sonora's windows get it when they open; the Stream Deck plugin and the taskbar buttons read it
+# from the data folder. It stays the same between runs, so a browser that has connected once stays connected.
+
+_token = {"path": None, "value": None}
+
+
+def api_token():
+    path = DATA_DIR / "api_token"
+    if _token["path"] != path:
+        value = ""
+        try:
+            value = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
+        if not re.fullmatch(r"[\w-]{24,}", value):
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            value = secrets.token_urlsafe(24)
+            try:   # create it only if it doesn't exist yet, so two copies of Sonora starting at once agree on one key
+                with open(path, "x", encoding="utf-8") as f:
+                    f.write(value)
+            except FileExistsError:
+                time.sleep(0.2)
+                value = path.read_text(encoding="utf-8").strip() or value
+        _token.update(path=path, value=value)
+    return _token["value"]
+
+
 def migrate_data():
     """Move data from older versions into DATA_DIR, once: the "Playlist Queue" folders from before the app
     was called Sonora, and files that very early versions kept next to server.py (inside OneDrive)."""
@@ -350,14 +382,42 @@ def _graphql_playlist_page(token, sid, offset, limit=100):
     return tracks, content.get("totalCount", 0), len(content["items"])
 
 
-def get_spotify_tracks(url):
-    kind, sid = parse_spotify_url(url)
-    html = fetch(f"https://open.spotify.com/embed/{kind}/{sid}")
+SPOTIFY_CHANGED = ("Spotify changed how its playlist pages work, so Sonora can't read them right now. "
+                   "Your saved copies still play; a Sonora update will fix it.")
+YOUTUBE_CHANGED = ("YouTube changed how its search page works, so Sonora can't find songs right now. "
+                   "A Sonora update will fix it.")
+OFFLINE = "Couldn't reach {}. Check your internet connection."
+
+
+def _spotify_page(kind, sid):
+    """The data Spotify's embed page carries: (page state, entity). Turns Spotify's errors and page changes into
+    messages that say what happened, instead of a confusing "KeyError: 'props'"."""
+    try:
+        html = fetch(f"https://open.spotify.com/embed/{kind}/{sid}")
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 404):
+            raise ValueError("Spotify couldn't find that playlist. Check the link, and that the playlist is public.") from None
+        raise ValueError(f"Spotify isn't answering right now (error {e.code}). Try again in a moment.") from None
+    except OSError:
+        raise ValueError(OFFLINE.format("Spotify")) from None
     m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.S)
     if not m:
-        raise ValueError("Couldn't read that playlist. Is it public?")
-    state = json.loads(m.group(1))["props"]["pageProps"]["state"]
-    entity = state["data"]["entity"]
+        raise ValueError(SPOTIFY_CHANGED)
+    try:
+        state = json.loads(m.group(1))["props"]["pageProps"]["state"]
+        entity = state["data"]["entity"]
+    except (ValueError, KeyError, TypeError):
+        if '"status":404' in m.group(1) or "not found" in m.group(1).lower():
+            raise ValueError("Spotify couldn't find that playlist. Check the link, and that the playlist is public.") from None
+        raise ValueError(SPOTIFY_CHANGED) from None
+    if not isinstance(entity, dict):
+        raise ValueError(SPOTIFY_CHANGED)
+    return state, entity
+
+
+def get_spotify_tracks(url):
+    kind, sid = parse_spotify_url(url)
+    state, entity = _spotify_page(kind, sid)
     token = (state.get("settings") or {}).get("session", {}).get("accessToken")
     cover = _image((entity.get("coverArt") or {}).get("sources")) or _image(
         (entity.get("visualIdentity") or {}).get("image"))
@@ -560,21 +620,25 @@ def _rank_youtube(title, artist, duration_ms, video=False):
 
     clean = re.sub(r"\s*[-(\[][^-()\[\]]*(remaster|version|mono|stereo)[^)\]]*[)\]]?\s*$", "", title, flags=re.I)
     title = clean or title
-    q = f"{artist.split(',')[0]} {title} {'official video' if video else 'audio'}"
+    q = f"{_first_artist(artist)} {title} {'official video' if video else 'audio'}"
     # YouTube occasionally returns an odd page or times out; retry before giving up on a song.
-    m = None
+    m, reached = None, False
     for attempt in range(3):
         try:
             html = fetch("https://www.youtube.com/results?search_query=" + urllib.parse.quote(q))
+            reached = True
             m = re.search(r"var ytInitialData = (\{.*?\});</script>", html, re.S)
         except OSError:
             m = None
         if m:
             break
         time.sleep(1 + attempt)
-    if not m:
-        raise ValueError("YouTube search failed")
-    data = json.loads(m.group(1))
+    if not m:   # it answered, but not with what Sonora reads: YouTube changed its page
+        raise ValueError(YOUTUBE_CHANGED if reached else OFFLINE.format("YouTube"))
+    try:
+        data = json.loads(m.group(1))
+    except ValueError:
+        raise ValueError(YOUTUBE_CHANGED) from None
 
     candidates = []
 
@@ -601,7 +665,7 @@ def _rank_youtube(title, artist, duration_ms, video=False):
     # Score: prefer results whose length matches the Spotify track, that mention
     # the title, and that look like official audio; avoid live/cover/remix versions.
     target = (duration_ms or 0) / 1000
-    t_title, t_artist = _norm(title), _norm(artist.split(",")[0])
+    t_title, t_artist = _norm(title), _norm(_first_artist(artist))
     bad_words = ["live", "cover", "remix", "sped up", "slowed", "nightcore", "karaoke", "reaction", "8d"]
 
     def score(c, rank):
@@ -684,6 +748,9 @@ def _extract(video_id):
 _GONE = re.compile(r"confirm your age|age.restricted|inappropriate for some users|Private video|has been removed|"
                    r"been terminated|no longer available|video has been deleted", re.I)        # for good
 _RATE_LIMITED = re.compile(r"not a bot|HTTP Error 429|Too Many Requests", re.I)               # slow down
+_TOOLS_OUTDATED = re.compile(r"Signature extraction failed|nsig extraction failed|Unable to extract|"
+                             r"Failed to extract any player response|Requested format is not available|"
+                             r"Please report this issue", re.I)
 _UNAVAILABLE = re.compile(r"Video unavailable|not (made )?available in your country|blocked it in", re.I)   # maybe later
 
 
@@ -701,9 +768,13 @@ def _classify_failure(video_id, error):
                 "inappropriate" in gone.group(0).lower() else "removed or private") + ")", 3600)
     if _RATE_LIMITED.search(error):
         return "YouTube is asking Sonora to slow down; trying again in a few minutes", 300
+    if _TOOLS_OUTDATED.search(error):
+        return ("YouTube changed something, so audio-only mode can't play this right now. Sonora updates its "
+                "YouTube tools once a day, which usually fixes it; video mode still works"), 120
     if _UNAVAILABLE.search(error):
         return "YouTube won't play this video here right now (unavailable)", 3600
-    return "Couldn't reach YouTube for this song just now", 30   # e.g. a dropped connection: retry soon
+    return OFFLINE.format("YouTube") if re.search(r"getaddrinfo|timed out|Connection|urlopen error|Network", error, re.I) \
+        else "Couldn't get this song from YouTube just now", 30   # e.g. a dropped connection: retry soon
 
 
 def audio_info(video_id, refresh=False):
@@ -854,10 +925,7 @@ def library_api(body=None):
 
 def playlist_meta(url):
     kind, sid = parse_spotify_url(url)
-    html = fetch(f"https://open.spotify.com/embed/{kind}/{sid}")
-    m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.S)
-    state = json.loads(m.group(1))["props"]["pageProps"]["state"]
-    entity = state["data"]["entity"]
+    state, entity = _spotify_page(kind, sid)
     count = len(entity.get("trackList") or [])
     token = (state.get("settings") or {}).get("session", {}).get("accessToken")
     if kind == "playlist" and token and count >= 100:
@@ -989,9 +1057,10 @@ def _fetch_audio(job, video_id, part_path):
 
 
 def _download_song(job, t, number):
-    name = _safe_name(f'{t.get("artist", "").split(",")[0].strip()} - {t.get("title", "")}')
+    name = _song_file_name(t)
     folder = pathlib.Path(job["folder"])
-    if any(f.suffix != ".part" for f in folder.glob(f"{glob_escape(name)}.*")):
+    legacy = _safe_name(f'{t.get("artist", "").split(",")[0].strip()} - {t.get("title", "")}')   # older naming ("Tyler - ...")
+    if any(f.suffix != ".part" for n in {name, legacy} for f in folder.glob(f"{glob_escape(n)}.*")):
         return "skipped"   # already downloaded (a .part is a half-finished one from an interrupted download)
     part = folder / (name + ".part")
     # The matched video first; if YouTube won't hand over its audio, fall back to the next-best match.
@@ -1023,6 +1092,10 @@ def _download_song(job, t, number):
     return "done"
 
 
+def _song_file_name(t):
+    return _safe_name(f'{_first_artist(t.get("artist", ""))} - {t.get("title", "")}')
+
+
 def glob_escape(text):
     return re.sub(r"([\[\]*?])", r"[\1]", text)
 
@@ -1042,8 +1115,7 @@ def _run_job(job):
         try:
             result = _download_song(job, t, n)
             job[result] += 1
-            saved = next((f for f in folder.glob(glob_escape(_safe_name(f'{t.get("artist", "").split(",")[0].strip()} - {t.get("title", "")}')) + ".*")
-                          if f.suffix != ".part"), None)
+            saved = next((f for f in folder.glob(glob_escape(_song_file_name(t)) + ".*") if f.suffix != ".part"), None)
             if saved:
                 names.append(saved.name)
         except _Cancelled:
@@ -1156,9 +1228,29 @@ def _parse_video_title(raw, channel):
     return artist, title
 
 
+# Artists whose name has a comma in it (Spotify lists several artists as "A, B", so a comma usually starts the next one)
+_COMMA_NAMES = ("tyler, the creator", "earth, wind & fire", "crosby, stills, nash & young", "crosby, stills & nash",
+                "emerson, lake & palmer", "peter, paul and mary", "blood, sweat & tears")
+
+
+def _first_artist(artist):
+    """'Kendrick Lamar, SZA' -> 'Kendrick Lamar', but 'Tyler, The Creator, Kali Uchis' -> 'Tyler, The Creator'."""
+    artist = (artist or "").strip()
+    low = artist.lower()
+    for name in _COMMA_NAMES:
+        if low.startswith(name) and low[len(name):len(name) + 1] in ("", ",", " "):
+            return artist[:len(name)]
+    return artist.split(",")[0].strip()
+
+
 def _main_artist(name):
-    """'Juice WRLD ft. Halsey' / 'Juice WRLD & The Weeknd' -> 'juice wrld' (so features don't count as a new artist)"""
-    return re.split(r"\s*(?:,|&|\bx\b|\bft\.?|\bfeat\.?|\bfeaturing\b|\bwith\b)\s*", name or "", maxsplit=1, flags=re.I)[0].strip().lower()
+    """'Juice WRLD ft. Halsey' / 'Juice WRLD & The Weeknd' / 'Juice WRLD x Marshmello' -> 'juice wrld' (so features
+    don't count as a new artist). An "x" only joins two artists when a name follows it, so 'Lil Nas X' stays whole."""
+    first = _first_artist(name)
+    if first.lower() in _COMMA_NAMES:
+        return first.lower()
+    return re.split(r"\s*(?:&|\bft\.?|\bfeat\.?|\bfeaturing\b|\bwith\b)\s*|\s+x\s+(?=\w)", first, maxsplit=1,
+                    flags=re.I)[0].strip().lower()
 
 
 def _mix_entries(video_id):
@@ -1453,7 +1545,7 @@ def home_data():
     def top_artists(evs):
         artists = {}
         for e in evs:
-            name = (e["artist"] or "Unknown").split(",")[0].strip()
+            name = _first_artist(e["artist"]) or "Unknown"
             a = artists.setdefault(name.lower(), {"name": name, "secs": 0, "image": "", "songs": {}})
             a["secs"] += e["secs"]; a["image"] = e.get("image") or a["image"]
             sg = a["songs"].setdefault(e["title"].lower(), {"title": e["title"], "artist": e["artist"], "album": e.get("album", ""),
@@ -1495,7 +1587,7 @@ def listening_stats(days):
     since = time.time() - days * 86400 if days else 0
     ev = [e for e in events if e["ts"] >= since]
     counts = lambda e: e["finished"] or e["secs"] >= 30   # a "play" = finished or listened 30 s+
-    primary = lambda a: (a or "Unknown artist").split(",")[0].strip()
+    primary = lambda a: _first_artist(a) or "Unknown artist"
 
     artists, songs, skips = {}, {}, {}
     hours = [0.0] * 24
@@ -1591,7 +1683,7 @@ def lyrics(title, artist, album="", duration=0):
         return hit   # (not found: ask again after 3 days, in case someone has added it)
 
     clean = re.sub(r"\s*[-(\[][^-()\[\]]*(remaster|version|mono|stereo|feat\.?|ft\.?|with )[^)\]]*[)\]]?", "", title, flags=re.I).strip() or title
-    first = artist.split(",")[0].strip()
+    first = _first_artist(artist)
     found = None
     if duration:   # exact lookup: title, artist, album and length (within a couple of seconds)
         try:
@@ -1650,6 +1742,10 @@ def wrapped_playlist(days, size=50):
 
 # ---------- HTTP ----------
 
+TOKEN_FREE = {"/api/pair"}   # "Connect this browser": opens a new Sonora tab that has the key (it never hands it out)
+_pair = {"at": 0.0}
+
+
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # keep connections open between requests
 
@@ -1680,7 +1776,15 @@ class Handler(SimpleHTTPRequestHandler):
         if reason:
             self._json(403, {"error": reason})
             return False
+        if api and urllib.parse.urlparse(self.path).path not in TOKEN_FREE and not self._has_token():
+            self._json(401, {"error": "This window isn't connected to Sonora", "connect": True})
+            return False
         return True
+
+    def _has_token(self):
+        given = self.headers.get("X-Sonora-Token") or \
+            urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("t", [""])[0]
+        return hmac.compare_digest(given.encode(), api_token().encode())
 
     def _body(self, limit=20_000_000):
         """The request's body, refusing absurd sizes (a full 10,000-song queue is a few MB)."""
@@ -1739,6 +1843,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, with_extras(url, get_spotify_tracks_cached(url)))
             if parsed.path == "/api/library":
                 return self._json(200, library_api())
+            if parsed.path == "/api/ping":   # a window checking that it's connected
+                return self._json(200, {"ok": True})
             if parsed.path == "/api/nowplaying":
                 return self._json(200, now_playing())
             if parsed.path == "/api/viz/stream":
@@ -2005,6 +2111,13 @@ class Handler(SimpleHTTPRequestHandler):
             if not MINI_HANDLER:
                 return self._json(400, {"error": "The mini player window is part of the desktop app"})
             return self._json(200, {"open": MINI_HANDLER(body.get("open", "toggle"), body.get("size"))})
+        if path == "/api/pair":   # a browser tab without the key: open Sonora in a new tab that has it
+            self._body(1000)
+            if time.time() - _pair["at"] > 3:
+                _pair["at"] = time.time()
+                port = self.server.server_address[1]
+                webbrowser.open(f"http://localhost:{port}/#token={api_token()}")
+            return self._json(200, {"ok": True})
         if path == "/api/focus":   # the desktop app was opened again: bring its window to the front
             self._body()
             if FOCUS_HANDLER:
@@ -2013,9 +2126,20 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/settings":   # volume, EQ, colours, recent links... from the browser version
             try:
                 data = json.loads(self._body(2_000_000) or b"{}")
-                if isinstance(data, dict) and data:
+                if not isinstance(data, dict):
+                    raise ValueError("bad settings")
+                # {set: {...}, remove: [...]}: just the settings this window changed, merged into the shared copy,
+                # so two open windows never undo each other. (A plain {...} from an older page is merged the same way.)
+                changes = data.get("set") if isinstance(data.get("set"), dict) else \
+                    ({} if "set" in data or "remove" in data else data)
+                remove = data.get("remove") if isinstance(data.get("remove"), list) else []
+                if changes or remove:
                     with _settings_lock:
-                        _write_json(SETTINGS_FILE, {str(k): str(v) for k, v in data.items()})
+                        cur = _read_json(SETTINGS_FILE, {})
+                        cur.update({str(k): str(v) for k, v in changes.items()})
+                        for k in remove:
+                            cur.pop(str(k), None)
+                        _write_json(SETTINGS_FILE, cur)
                 return self._json(200, {"ok": True})
             except Exception as e:
                 return self._json(400, {"error": str(e)})
@@ -2073,6 +2197,11 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
 
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return   # the other end hung up (a closed tab, a skipped song): normal, not worth a page of log
+        super().handle_error(request, client_address)
+
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
@@ -2108,16 +2237,17 @@ if __name__ == "__main__":
         print(f"Moved your data to {DATA_DIR}: {', '.join(moved)}")
         _load_cache()   # the YouTube matches file may have just moved
     url = f"http://localhost:{PORT}"
+    connect = f"{url}/#token={api_token()}"   # the key rides in the part of the address that's never sent anywhere
     try:
         server = Server(("127.0.0.1", PORT), Handler)
     except OSError:   # Sonora is already running (e.g. the desktop app): open the browser onto it instead
         print(f"Sonora is already running at {url}")
         if "--no-browser" not in sys.argv:
-            webbrowser.open(url)
+            webbrowser.open(connect)
         sys.exit(0)
     print(f"Running at {url}  (Ctrl+C to stop)")
     if "--no-browser" not in sys.argv:
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.8, lambda: webbrowser.open(connect)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

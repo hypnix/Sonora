@@ -83,6 +83,12 @@ class Downloads(SonoraTest):
         self.assertEqual(list(self.folder.glob("*.part")), [])
         self.assertIn("Other - Tune.webm", (self.folder / "Test.m3u8").read_text())
 
+    def test_songs_saved_under_the_old_file_naming_are_still_recognised(self):
+        (self.folder / "Tyler - EARFQUAKE.m4a").write_bytes(b"x")   # named before "Tyler, The Creator" was one artist
+        self.assertEqual(server._download_song(self.job, {"title": "EARFQUAKE", "artist": "Tyler, The Creator"}, 1), "skipped")
+        self.assertEqual(server._download_song(self.job, {"title": "See You Again", "artist": "Tyler, The Creator, Kali Uchis"}, 1), "done")
+        self.assertTrue((self.folder / "Tyler, The Creator - See You Again.webm").exists())
+
     def test_unsafe_names_become_safe_file_names(self):
         self.assertEqual(server._safe_name('a<b>:"/\\|?*c. '), "abc")
         self.assertEqual(server._safe_name("..."), "Untitled")
@@ -128,6 +134,42 @@ class YouTubeFailures(SonoraTest):
         self.assertEqual(server._cache["!blocked"], ["zzzzzzzzzzz"])   # only once
 
 
+class Messages(SonoraTest):
+    """When Spotify or YouTube change their sites, Sonora says so plainly (instead of "KeyError: 'props'")."""
+    URL = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+
+    def spotify_error(self, **fetch):
+        with mock.patch.object(server, "fetch", **fetch):
+            with self.assertRaises(ValueError) as err:
+                server.get_spotify_tracks(self.URL)
+        return str(err.exception)
+
+    def test_spotify_page_changed(self):
+        self.assertEqual(self.spotify_error(return_value="<html>nothing Sonora knows</html>"), server.SPOTIFY_CHANGED)
+        odd = '<script id="__NEXT_DATA__" type="application/json">{"props": {"other": 1}}</script>'
+        self.assertEqual(self.spotify_error(return_value=odd), server.SPOTIFY_CHANGED)
+
+    def test_spotify_playlist_missing_or_offline(self):
+        missing = server.urllib.error.HTTPError(self.URL, 404, "Not Found", {}, None)
+        self.assertIn("couldn't find that playlist", self.spotify_error(side_effect=missing))
+        self.assertIn("internet connection", self.spotify_error(side_effect=OSError("getaddrinfo failed")))
+
+    def test_youtube_search_page_changed_or_offline(self):
+        with mock.patch.object(server, "fetch", return_value="<html>new layout</html>"), mock.patch.object(server.time, "sleep"):
+            with self.assertRaises(ValueError) as err:
+                server._rank_youtube("Song", "Artist", 0)
+        self.assertEqual(str(err.exception), server.YOUTUBE_CHANGED)
+        with mock.patch.object(server, "fetch", side_effect=OSError("offline")), mock.patch.object(server.time, "sleep"):
+            with self.assertRaises(ValueError) as err:
+                server._rank_youtube("Song", "Artist", 0)
+        self.assertIn("internet connection", str(err.exception))
+
+    def test_youtube_tools_out_of_date(self):
+        msg, wait = server._classify_failure("abcdefghijk", "ERROR: [youtube] x: Signature extraction failed: Some formats")
+        self.assertIn("updates its YouTube tools", msg)
+        self.assertNotIn("abcdefghijk", server._cache.get("!blocked", []))
+
+
 class Titles(unittest.TestCase):
     def setUp(self):
         server._known_artists.update(at=time.time(), names=[])
@@ -145,8 +187,22 @@ class Titles(unittest.TestCase):
             self.assertEqual(server._parse_video_title(*args), want, args[0])
 
     def test_main_artist_ignores_features(self):
-        for name in ("Juice WRLD ft. Halsey", "Juice WRLD & The Weeknd", "Juice WRLD feat. X", "Juice WRLD, Marshmello"):
+        for name in ("Juice WRLD ft. Halsey", "Juice WRLD & The Weeknd", "Juice WRLD feat. X", "Juice WRLD, Marshmello",
+                     "Juice WRLD x Marshmello", "Juice WRLD with Halsey"):
             self.assertEqual(server._main_artist(name), "juice wrld", name)
+
+    def test_artist_names_that_look_like_two_artists(self):
+        cases = {"Tyler, The Creator": "tyler, the creator", "Tyler, The Creator, Kali Uchis": "tyler, the creator",
+                 "Lil Nas X": "lil nas x", "Lil Nas X, Jack Harlow": "lil nas x", "Lil Nas X & Jack Harlow": "lil nas x",
+                 "Earth, Wind & Fire": "earth, wind & fire", "Tyler Childers": "tyler childers", "": ""}
+        for name, want in cases.items():
+            self.assertEqual(server._main_artist(name), want, name)
+        self.assertEqual(server._first_artist("Tyler, The Creator, Kali Uchis"), "Tyler, The Creator")
+        self.assertEqual(server._first_artist("Kendrick Lamar, SZA"), "Kendrick Lamar")
+
+    def test_title_starting_with_an_artist_name_that_ends_in_x(self):
+        server._known_artists.update(at=time.time(), names=["lil nas x"])
+        self.assertEqual(server._parse_video_title("Lil Nas X Old Town Road", "SomeChannel"), ("Lil Nas X", "Old Town Road"))
 
     def test_durations(self):
         self.assertEqual((server._dur_to_sec("3:25"), server._dur_to_sec("1:02:03")), (205, 3723))

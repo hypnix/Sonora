@@ -3,6 +3,7 @@ import http.client
 import json
 import threading
 import unittest
+from unittest import mock
 
 from helpers import SonoraTest, server
 
@@ -10,15 +11,16 @@ from helpers import SonoraTest, server
 class Http(SonoraTest):
     def setUp(self):
         super().setUp()
-        self.httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)   # any free port
+        quiet = type("TestServer", (server.ThreadingHTTPServer,), {"handle_error": server.Server.handle_error})
+        self.httpd = quiet(("127.0.0.1", 0), server.Handler)   # any free port (Sonora's server, minus its background helpers)
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 
-    def ask(self, method, path, body=None, headers=None, raw=False):
+    def ask(self, method, path, body=None, headers=None, raw=False, key=True):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        h = {"Host": f"localhost:{self.port}", **(headers or {})}
+        h = {"Host": f"localhost:{self.port}", **({"X-Sonora-Token": server.api_token()} if key else {}), **(headers or {})}
         data = body if raw or body is None else json.dumps(body).encode()
         if data is not None:
             h.setdefault("Content-Type", "application/json")
@@ -52,10 +54,53 @@ class Http(SonoraTest):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         c.putrequest("POST", "/api/state")
         c.putheader("Host", f"localhost:{self.port}")
+        c.putheader("X-Sonora-Token", server.api_token())
         c.putheader("Content-Length", "99000000")
         c.endheaders()
         self.assertEqual(c.getresponse().status, 400)
         c.close()
+
+    # ---- Sonora's key ----
+    def test_api_needs_the_key(self):
+        status, body = self.ask("GET", "/api/library", key=False)
+        self.assertEqual((status, json.loads(body).get("connect")), (401, True))
+        self.assertEqual(self.ask("POST", "/api/control", {"action": "next"}, key=False)[0], 401)
+        self.assertEqual(self.ask("GET", "/api/library", key=False, headers={"X-Sonora-Token": "wrong" * 8})[0], 401)
+
+    def test_key_also_works_in_the_address(self):   # for <audio> sources, beacons and event streams
+        self.assertEqual(self.ask("GET", "/api/ping?t=" + server.api_token(), key=False)[0], 200)
+        self.assertEqual(self.ask("GET", "/api/ping?t=nope", key=False)[0], 401)
+
+    def test_pages_load_without_the_key(self):
+        for path in ("/", "/mini.html", "/connect.js"):
+            self.assertEqual(self.ask("GET", path, key=False)[0], 200, path)
+
+    def test_connect_opens_a_tab_with_the_key_without_handing_it_out(self):
+        with mock.patch.object(server.webbrowser, "open") as opened:
+            status, body = self.ask("POST", "/api/pair", {}, key=False)
+        self.assertEqual(status, 200)
+        self.assertNotIn(server.api_token(), body.decode())
+        opened.assert_called_once_with(f"http://localhost:{self.port}/#token={server.api_token()}")
+
+    def test_key_is_kept_between_runs(self):
+        first = server.api_token()
+        server._token.update(path=None)
+        self.assertEqual(server.api_token(), first)
+        self.assertGreaterEqual(len(first), 24)
+
+    # ---- settings ----
+    def test_settings_changes_merge_instead_of_replacing(self):
+        self.ask("POST", "/api/settings", {"set": {"volume": "70", "eqOn": "true"}})
+        self.ask("POST", "/api/settings", {"set": {"volume": "40"}})          # one window changes the volume
+        self.ask("POST", "/api/settings", {"set": {"lookViz": '"bars"'}})     # another changes the look
+        self.ask("POST", "/api/settings", {"set": {}, "remove": ["eqOn"]})
+        saved = json.loads(self.ask("GET", "/api/settings")[1])
+        self.assertEqual(saved, {"volume": "40", "lookViz": '"bars"'})
+
+    def test_old_style_full_settings_are_merged_too(self):
+        self.ask("POST", "/api/settings", {"set": {"volume": "70", "repeat": '"all"'}})
+        self.ask("POST", "/api/settings", {"volume": "50"})   # an older page sending everything it has
+        self.assertEqual(json.loads(self.ask("GET", "/api/settings")[1]), {"volume": "50", "repeat": '"all"'})
 
     # ---- bad requests ----
     def test_malformed_bodies_never_crash_the_server(self):

@@ -72,7 +72,8 @@ def _focus_running_app():
     """If Sonora is already open, ask it to come to the front. True if it did."""
     import urllib.request
     try:
-        req = urllib.request.Request(f"http://127.0.0.1:{server.PORT}/api/focus", data=b"{}", method="POST")
+        req = urllib.request.Request(f"http://127.0.0.1:{server.PORT}/api/focus", data=b"{}", method="POST",
+                                     headers={"X-Sonora-Token": server.api_token()})
         return json.loads(urllib.request.urlopen(req, timeout=3).read()).get("ok", False)
     except Exception:
         return False
@@ -116,7 +117,7 @@ def main():
     threading.Thread(target=_update_tools, daemon=True).start()
 
     width, height = _window_size()
-    win = webview.create_window("Sonora", f"http://localhost:{server.PORT}/?app", width=width, height=height,
+    win = webview.create_window("Sonora", f"http://localhost:{server.PORT}/?app#token={server.api_token()}", width=width, height=height,
                                 min_size=(900, 600), background_color="#090A0D", text_select=True)
     size = {"width": width, "height": height}
 
@@ -140,7 +141,7 @@ def main():
             # When this window's server is the one running, the buttons ask it directly (no network calls)
             own = lambda: state["httpd"] is not None
             taskbar.install(win, server.PORT, now_playing=lambda: server.now_playing() if own() else None,
-                            control=lambda a: own() and bool(server.control(a)))
+                            control=lambda a: own() and bool(server.control(a)), token=server.api_token)
         except Exception as e:
             print("Couldn't add the taskbar buttons:", e)
 
@@ -226,7 +227,7 @@ def main():
                 # first time: bottom right of the main screen, above the taskbar
                 scr = next((s for s in webview.screens if s.x == 0 and s.y == 0), webview.screens[0])
                 x, y = scr.x + scr.width - w - 24, scr.y + scr.height - h - 72
-            m = webview.create_window("Sonora mini", f"http://localhost:{server.PORT}/mini.html?app", width=w, height=h,
+            m = webview.create_window("Sonora mini", f"http://localhost:{server.PORT}/mini.html?app#token={server.api_token()}", width=w, height=h,
                                       x=x, y=y, resizable=False, frameless=True, easy_drag=False, on_top=True,
                                       background_color="#0D0E12")
 

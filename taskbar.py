@@ -69,7 +69,7 @@ class _TaskbarList:
         return self._call(16, [wintypes.HWND, wintypes.UINT, ctypes.POINTER(THUMBBUTTON)], hwnd, len(buttons), buttons)
 
 
-def install(win, port, now_playing=None, control=None):
+def install(win, port, now_playing=None, control=None, token=lambda: ""):
     """Call on the window's own thread once it's shown. Every Windows call happens on that thread; the
     background checker only posts it a message (never waits on the window, which could freeze it)."""
     state = {"hwnd": None, "tb": None, "added": False, "playing": None}
@@ -104,7 +104,7 @@ def install(win, port, now_playing=None, control=None):
                 return
             req = urllib.request.Request(f"http://127.0.0.1:{port}/api/control", method="POST",
                                          data=json.dumps({"action": action}).encode(),
-                                         headers={"Content-Type": "application/json"})
+                                         headers={"Content-Type": "application/json", "X-Sonora-Token": token()})
             urllib.request.urlopen(req, timeout=3).read()
         except Exception as e:
             print("Taskbar button:", e)
@@ -137,7 +137,8 @@ def install(win, port, now_playing=None, control=None):
             threading.Event().wait(0.7)
             try:
                 np = (now_playing() if now_playing else None) or \
-                    json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/nowplaying", timeout=3).read())
+                    json.loads(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/nowplaying",
+                                                                             headers={"X-Sonora-Token": token()}), timeout=3).read())
                 playing = bool(np.get("playing"))
             except Exception:
                 continue

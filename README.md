@@ -149,8 +149,13 @@ of the main **Download ZIP**, and Sonora doesn't need it. Details in [streamdeck
 ## Privacy and security
 - **Everything stays on your PC.** Sonora's server listens only on `127.0.0.1` (other devices can't reach it). It
   answers only requests addressed to `localhost` / `127.0.0.1`, and refuses requests that web pages from other sites
-  send to it, so a website you visit can't read your library or control Sonora. Programs on your own PC (like the
-  Stream Deck plugin) can use it.
+  send to it, so a website you visit can't read your library or control Sonora.
+- **Only Sonora's own windows and tools.** Every request must carry Sonora's key, a random code kept in
+  `%LOCALAPPDATA%\Sonora\api_token` (your Windows account's private folder, so other accounts on the PC can't read
+  it). Sonora's windows get it when they open, and the Stream Deck plugin and taskbar buttons read it from that file.
+  If you open `http://localhost:8765` in a browser that hasn't connected before, you'll see a **Connect** button:
+  it opens Sonora in a new tab that has the key, and that browser stays connected from then on. (Programs running
+  under your own account could still read the file, as they can read the rest of your files.)
 - **What goes out:** playlist links to Spotify's public web pages (to read public playlists), song searches and
   audio to YouTube, song title / artist / album / length to LRCLIB for lyrics, and the song playing to the Discord
   app on your PC if you turn that on. No accounts, keys or tracking.
@@ -162,7 +167,8 @@ of the main **Download ZIP**, and Sonora doesn't need it. Details in [streamdeck
 | `playlists.json` | your saved playlists |
 | `profile.json` | your Spotify playlist list |
 | `library.json` | pinned playlists, recent links, songs you added to Spotify playlists |
-| `browser_settings.json` | settings shared by the app and the browser version |
+| `browser_settings.json` | settings shared by the app and the browser version (each window saves only what it changed) |
+| `api_token` | Sonora's key (see Privacy and security) |
 | `yt_cache.json` | YouTube matches and your "Wrong song?" picks |
 | `listens.jsonl` | listening history for Wrapped (clear it from the Wrapped screen) |
 | `lyrics_cache.json` | lyrics already looked up |
@@ -200,6 +206,15 @@ About 20 seconds, no internet needed, and your own data is never touched (every 
 They cover saving and recovering data files, the queue, listening history and Wrapped, downloads, how YouTube
 failures are handled, title parsing, who may talk to the local server, bad requests, that the page's scripts parse,
 and the Install / Start / Uninstall scripts (run against fake folders, with pip replaced by an echo).
+
+Spotify and YouTube change their sites without warning, which is the usual reason something stops working. To check
+that Sonora can still reach them (this one does use the internet):
+```
+python tests/live_check.py
+```
+It tries a Spotify playlist, a YouTube match, audio-only playback, YouTube search and lyrics, and says which work.
+When one of them changes, Sonora also says so in plain words ("Spotify changed how its playlist pages work...")
+instead of a cryptic error.
 
 ## Notes
 - Spotify playlists have to be public. Sonora loads up to Spotify's 10,000-song maximum; a first load of a
