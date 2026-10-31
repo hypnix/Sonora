@@ -279,6 +279,14 @@ def _classify_failure(video_id, error):
         else "Couldn't get this song from YouTube just now", 30   # e.g. a dropped connection: retry soon
 
 
+def wait_until_ready(info):
+    """Since late October 2026 YouTube makes each new audio link wait a few seconds before it works, and refuses it
+    (403 Forbidden) until then; yt-dlp reports the moment as available_at. Wait for it (at most 15 s)."""
+    delay = (info.get("ready_at") or 0) - time.time()
+    if delay > 0:
+        time.sleep(min(delay + 0.2, 15))
+
+
 def audio_info(video_id, refresh=False):
     _need_ytdlp("Audio-only mode needs")
     if not re.fullmatch(r"[\w-]{11}", video_id or ""):
@@ -308,6 +316,7 @@ def audio_info(video_id, refresh=False):
             "headers": data.get("http_headers") or {},
             "type": {"m4a": "audio/mp4", "mp4": "video/mp4", "webm": "audio/webm"}.get(data.get("ext"), "audio/mp4"),
             "expires": (int(exp.group(1)) if exp else time.time() + 3600) - 300,
+            "ready_at": data.get("available_at") or 0,   # YouTube refuses a fresh link (403) until this moment
         }
         if len(_audio_cache) > 2000:   # links expire after a few hours anyway: drop the expired ones
             for k in [k for k, v in _audio_cache.items() if v["expires"] < time.time()]:

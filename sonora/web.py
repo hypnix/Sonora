@@ -264,6 +264,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _stream_audio(self, video_id):
         for attempt in range(3):
             info = youtube.audio_info(video_id, refresh=attempt > 0)
+            youtube.wait_until_ready(info)
             headers = dict(info["headers"])
             if self.headers.get("Range"):
                 headers["Range"] = self.headers["Range"]

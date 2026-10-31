@@ -57,6 +57,7 @@ def _fetch_audio(job, video_id, part_path):
         if attempt:
             time.sleep(1.5 * attempt)
         info = youtube.audio_info(video_id, refresh=attempt > 0)
+        youtube.wait_until_ready(info)
         req = urllib.request.Request(info["url"], headers={**info["headers"], "Range": "bytes=0-"})
         try:
             with urllib.request.urlopen(req, timeout=30) as resp, part_path.open("wb") as out:

@@ -126,6 +126,18 @@ class YouTubeFailures(SonoraTest):
         self.assertFalse(blocked)
         self.assertTrue(wait > 300)
 
+    def test_a_fresh_link_is_used_only_once_youtube_says_its_ready(self):
+        start = time.time()
+        youtube.wait_until_ready({"ready_at": start + 0.5})
+        self.assertGreaterEqual(time.time() - start, 0.5)   # waited (YouTube refuses the link before then)
+        start = time.time()
+        youtube.wait_until_ready({"ready_at": start - 10})
+        youtube.wait_until_ready({})
+        self.assertLess(time.time() - start, 0.1)           # ready already: no wait
+        with mock.patch.object(youtube.time, "sleep") as slept:
+            youtube.wait_until_ready({"ready_at": time.time() + 3600})
+        self.assertLessEqual(slept.call_args[0][0], 15)     # never stuck for long
+
     def test_old_blocked_list_gets_a_fresh_start_once(self):
         storage._write_json(storage.CACHE_FILE, {"!blocked": ["abcdefghijk"]})
         youtube._load_cache()
