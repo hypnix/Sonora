@@ -51,6 +51,10 @@ def main():
     iscc = find_iscc()
 
     py = WORK / "env" / "Scripts" / "python.exe"
+    # (the build environment lives in the temp folder, which Windows cleans now and then: remake it if it's broken)
+    if py.exists() and subprocess.run([str(py), "-c", "import sys"], capture_output=True).returncode != 0:
+        print("The build environment is broken (probably cleaned up with other temp files); making a new one")
+        shutil.rmtree(WORK / "env", ignore_errors=True)
     if not py.exists():
         run(sys.executable, "-m", "venv", WORK / "env")
     run(py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-U", "-r", ROOT / "requirements.txt", "pyinstaller")
