@@ -98,7 +98,7 @@ const lyricsInFront = () => lyr.open && getComputedStyle($('lyricsView')).zIndex
 function toggleLyrics(on = !lyr.open) {
   lyr.open = on; $('lyricsView').hidden = !on; $('lyricsBtn').classList.toggle('on', on);
   if (on) renderLyrics();
-  lyricsLoop();
+  lyricsLoop(); viz.update();
   if (on) setTimeout(() => lyricsTick(true), 50);
 }
 $('lyricsBtn').onclick = () => toggleLyrics();

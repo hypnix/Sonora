@@ -86,7 +86,7 @@ class Downloads(SonoraTest):
         self.assertIn("Other - Tune.webm", (self.folder / "Test.m3u8").read_text())
 
     def test_songs_saved_under_the_old_file_naming_are_still_recognised(self):
-        (self.folder / "Tyler - EARFQUAKE.m4a").write_bytes(b"x")   # named before "Tyler, The Creator" was one artist
+        (self.folder / "Tyler - EARFQUAKE.m4a").write_bytes(b"\0\0\0\x09free!")   # named before "Tyler, The Creator" was one artist
         self.assertEqual(downloads._download_song(self.job, {"title": "EARFQUAKE", "artist": "Tyler, The Creator"}, 1), "skipped")
         self.assertEqual(downloads._download_song(self.job, {"title": "See You Again", "artist": "Tyler, The Creator, Kali Uchis"}, 1), "done")
         self.assertTrue((self.folder / "Tyler, The Creator - See You Again.webm").exists())

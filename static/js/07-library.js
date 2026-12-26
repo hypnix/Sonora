@@ -4,7 +4,7 @@ async function loadLibrary() {
   catch (e) { toast(e.message, true); logError(`loadLibrary: ${e.stack || e}`); }
   if (lib.recent?.length) { recent = lib.recent; saveRecent(); }
   else if (recent.length) saveRecent();   // first time: move this window's recent links to the server
-  renderLibrary();
+  renderLibrary(); loadLikes();
   if (!$('home').hidden) renderHome();
 }
 bc && (bc.onmessage = e => { if (e.data?.type === 'profile') { loadLibrary(); toast('Your Spotify playlists are synced'); } });
@@ -16,7 +16,7 @@ function cover(images) {
 }
 function libItem(kind, key, images, name, sub) {
   if (lib.pins.includes(key)) sub = icon('pin') + ' ' + sub;
-  return `<div class="lib-item" data-kind="${kind}" data-key="${esc(key)}" title="Open ${esc(name)}">
+  return `<div class="lib-item" data-kind="${kind}" data-key="${esc(key)}" tabindex="-1" title="Open ${esc(name)}">
     ${cover(images)}
     <div class="info"><div class="nm">${esc(name)}</div><div class="sub">${sub}</div></div>
     <div class="acts">
@@ -105,6 +105,7 @@ function renderLibrary() {
   } else html += section(libFilter, groups[libFilter], libFilter === 'spotify');
   if (q && !html) html = `<div class="hint">No playlists match “${esc(libQ.trim())}”.</div>`;
   $('library').innerHTML = html;
+  keepOneTabStop($('library'), '.lib-item');
   if (plOpen && !$('plView').hidden) document.querySelectorAll('.lib-item').forEach(el => el.classList.toggle('open', el.dataset.key === plOpen.key));
 }
 $('libChips').addEventListener('click', e => {

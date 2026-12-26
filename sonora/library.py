@@ -55,6 +55,38 @@ def playlists_api(method, pid, body):
         return _summary(found)
 
 
+LIKED_ID = "liked"   # "Liked songs": a normal saved playlist with a fixed id, made with your first like
+
+
+def liked_api(body=None):
+    """GET: which songs are liked, as [title, main artist] pairs. POST {track, on}: like or unlike one."""
+    with storage._playlists_lock:
+        items = storage._read_json(storage.PLAYLISTS_FILE, [])
+        pl = next((p for p in items if p["id"] == LIKED_ID), None)
+        if body is not None:
+            track = (_clean_tracks([body.get("track")]) or [None])[0]
+            if not track:
+                raise ValueError("No song to like")
+            if not pl and not body.get("on"):
+                return {"songs": []}
+            if not pl:
+                pl = {"id": LIKED_ID, "name": "Liked songs", "tracks": [], "created": time.time()}
+                items.append(pl)
+            key = _song_key(track)
+            kept = [t for t in pl["tracks"] if _song_key(t) != key]
+            if body.get("on"):
+                now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if len(kept) == len(pl["tracks"]):   # newest first
+                    kept.insert(0, {**track, "addedAt": now})
+                else:
+                    kept = pl["tracks"]   # already liked: leave it where it is
+            pl["tracks"] = kept
+            pl["updated"] = time.time()
+            items.sort(key=lambda p: -p["updated"])
+            storage._write_json(storage.PLAYLISTS_FILE, items)
+        return {"songs": [_song_key(t) for t in pl["tracks"]] if pl else []}
+
+
 def _song_key(t):
     return ((t.get("title") or "").lower().strip(), names._main_artist(t.get("artist") or ""))
 

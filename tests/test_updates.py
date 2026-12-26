@@ -125,6 +125,15 @@ class Updater(SonoraTest):
         self.assertEqual(sys.path[0], str(tools / "yt-dlp-2030.1.2"))
         self.assertFalse((tools / "yt-dlp-2030.1.1").exists())
 
+    def test_a_newer_sonora_isnt_held_back_by_an_older_download(self):
+        for folder, v in ((self.dir / "bundled", "2030.2.1"), (self.dir / "tools" / "yt-dlp-2030.1.2", "2030.1.2")):
+            (folder / "yt_dlp").mkdir(parents=True)
+            (folder / "yt_dlp" / "__init__.py").write_text("")
+            (folder / "yt_dlp" / "version.py").write_text(f"__version__ = '{v}'")
+        (self.dir / "tools" / "current").write_text("yt-dlp-2030.1.2")
+        updates.use_newest_ytdlp()
+        self.assertEqual(sys.path[0], str(self.dir / "bundled"))
+
     def test_without_a_download_the_bundled_copy_is_used(self):
         (self.dir / "bundled" / "yt_dlp").mkdir(parents=True)
         (self.dir / "bundled" / "yt_dlp" / "__init__.py").write_text("")

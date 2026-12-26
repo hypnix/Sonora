@@ -112,15 +112,20 @@ with Windows. If you added the Stream Deck plugin, remove it in the Stream Deck 
 - **Radio** (switch at the bottom of the queue): when the queue runs out, adds similar songs from YouTube's mixes of
   what you've been playing, spread across artists. Skip one within 30 seconds and radio steers away from that artist.
   **Song radio** (radio icon on a song) plays that song and 15 like it.
+- **Liked songs:** the heart next to the song (or `H`) keeps it in a **Liked songs** playlist, newest first. It's a normal
+  saved playlist, so you can play, shuffle, download or edit it. The heart is in full screen and the mini player too.
+- **Undo** (`Ctrl+Z`): puts the queue back after clearing, replacing or sorting it, or removing a song. The music keeps playing.
+- **Carries on where you stopped:** reopening Sonora and pressing Play continues the song from the same spot.
 - **Wrong song?** (under the song playing) swaps to the next-best YouTube match and remembers it.
 - **Audio / video switch** (bottom right, or `V`): audio only (no YouTube ads, no gaps, keeps playing in the
   background) or the YouTube video. In video mode Sonora shows the official music video when there is one; if
   YouTube won't let a video play outside youtube.com, it plays that song's audio instead.
 - **Volume:** up to **150%** with video off, to boost quiet uploads (YouTube's player stops at 100%). ↑/↓ = ±5%,
   M = mute, or scroll over it.
-- **Keys:** Space play/pause · Shift+→ / Shift+← next/previous · ↑/↓ volume · M mute · R repeat · S shuffle (off / on / smart) ·
+- **Keys** (press `?` in Sonora to see them): Space play/pause · Shift+→ / Shift+← next/previous · ↑/↓ volume · M mute · H like · R repeat · S shuffle (off / on / smart) ·
   V video · Q minimise the queue ·
-  F full screen · L lyrics (in full screen: lyrics on / off) · `/` search the queue. Media keys work too.
+  F full screen · L lyrics (in full screen: lyrics on / off) · `/` search the queue · Ctrl+Z undo · Esc close what's open.
+  Tab, ↑/↓ and Enter move through the lists. Media keys work too.
 
 ### Sound (Audio adjuster, 🎚 next to the volume; video off only)
 - **Equalizer:** presets (Bass boost, Vocals, Treble…) and a 6-band curve you drag.
@@ -130,6 +135,8 @@ with Windows. If you added the Stream Deck plugin, remove it in the Stream Deck 
     eases back afterwards; otherwise the overlap is kept to 2 bars. Songs without a steady beat get a plain crossfade.
 - **Even out volume:** measures each song's loudness and turns it up or down (up to ±9 dB) so everything plays at
   the same level. It ignores quiet intros and your own volume, and remembers each song.
+- **Sleep timer:** stops the music after 15, 30, 45 or 60 minutes (fading out first) or after this song. A moon in the
+  player bar shows it's on. Works with video too.
 
 ### Looking at it
 - **Full screen** (`F`, or click the cover): with Video on, the video itself fills the screen. With audio only: huge cover, title, visualizer and a song-coloured background, plus the
@@ -142,7 +149,7 @@ with Windows. If you added the Stream Deck plugin, remove it in the Stream Deck 
 - **Look** (🎨): **Colours** (match each cover, your own palette for background, glow, buttons and text, or Sonora's), **Visualizer** (bars, wave
   or off) and **Show on Discord**.
 - **Mini player** (picture-in-picture button): a small always-on-top window with the cover, shuffle / previous /
-  play-pause / next / repeat, add to playlist, volume (point at the speaker for a slider, click to mute) and a
+  play-pause / next / repeat, like, add to playlist, volume (point at the speaker for a slider, click to mute) and a
   progress bar to click. Drag it by the cover or title; it remembers where you put it.
 - **Taskbar:** hover Sonora's taskbar icon for Previous / Play-Pause / Next under the preview.
 
@@ -154,7 +161,8 @@ and your artists this week.
 
 ### Downloads
 The download icons (on playlists, songs and the queue) save songs as `.m4a` files with title, artist, album and cover
-art to `Music\Sonora\<playlist>`, plus a playlist file. Songs you already have are skipped. Progress is under the
+art to `Music\Sonora\<playlist>`, plus a playlist file. Songs you already have are skipped, and Sonora plays them
+from the file instead of YouTube. Progress is under the
 download icon next to the logo.
 
 ### Discord status
@@ -197,6 +205,7 @@ of the main **Download ZIP**, and Sonora doesn't need it. Details in [streamdeck
 | `api_token` | Sonora's key (see Privacy and security) |
 | `yt_cache.json` | YouTube matches and your "Wrong song?" picks |
 | `listens.jsonl` | listening history for Wrapped (clear it from the Wrapped screen) |
+| `downloads.json` | which downloaded file belongs to which song, so it plays from your PC |
 | `lyrics_cache.json` | lyrics already looked up |
 | `discord.json` | your Discord application ID |
 | `cache/` | copies of Spotify playlists, so they open instantly (re-checked at most every 10 minutes) |
@@ -215,7 +224,7 @@ Delete the folder to start fresh.
 | `server.py` | starts the local server (`python server.py` is the browser version) |
 | `sonora/` | the server, one file per part: `storage` (data files, safe saving, Sonora's key), `spotify`, `youtube` (matching, audio, search), `library` (saved playlists, pins), `history` (Wrapped, Home), `downloads`, `radio`, `lyrics`, `names` (artist-name rules), `remote` (Stream Deck / taskbar control), `net`, `web` (the web server and its `/api/` addresses), `updates` (keeps yt-dlp current in Sonora.exe) |
 | `static/index.html` | the page's layout |
-| `static/js/` | the player's code, one file per part (`01-core.js` ... `22-extras.js`); the server joins them, in order, into the one script the page loads (`/app.js`) |
+| `static/js/` | the player's code, one file per part (`01-core.js` ... `26-extras.js`); the server joins them, in order, into the one script the page loads (`/app.js`) |
 | `static/sonora.css` | the page's look |
 | `static/connect.js` | gives Sonora's key to every request the page makes |
 | `static/mini.html` | the mini player |

@@ -13,7 +13,7 @@ const REMOTE = {
   radio: () => { radioOn = !radioOn; store.set('radio', radioOn); renderQueue(); maybeRadio(); toast(radioOn ? 'Radio on' : 'Radio off'); },
   video: () => setVideoMode(!(videoMode || videoFallback)), fullscreen: () => fsOpen ? closeFs() : openFs(),
   vizon: () => remoteViz.start(), vizoff: () => remoteViz.stop(),
-  savesong: v => saveCurrentSong(v),
+  savesong: v => saveCurrentSong(v), like: () => toggleLike(),
 };
 // Add the song playing now to a playlist ("saved:<id>" or "spotify:<url>"), once: never twice in the same playlist.
 // The result goes back to the remote in the next now-playing report.
@@ -25,7 +25,7 @@ async function saveCurrentSong(target) {
   try {
     const pl = kind === 'saved' ? await api('/api/playlists/' + key) : await api('/api/playlist?url=' + encodeURIComponent(key));
     name = pl.name;
-    if (pl.tracks.some(x => songId(x) === songId(t))) result = 'already';
+    if (pl.tracks.some(x => songId(x) === songId(t) || likeKey(x) === likeKey(t))) result = 'already';
     else if (kind === 'saved') await api('/api/playlists/' + key, { append: [trackOf(t)] });
     else lib = await api('/api/library', { playlist: key, append: [trackOf(t)] });
     toast(result === 'added' ? `Added “${t.title}” to “${name}”` : `“${t.title}” is already in “${name}”`);
@@ -76,7 +76,7 @@ function reportNowPlaying() {
     const np = {
       client: CLIENT_ID || '', title: t?.title || '', artist: t?.artist || '', album: t?.album || '', image: artOf(t) || '',
       playing: !!playing && !!t, volume, volumeMax: maxVolume(), muted: volume === 0, position: Math.round(eng.time() || 0), duration: Math.round(eng.duration() || 0),
-      repeat, shuffle: shuffleMode, radio: radioOn, video: videoMode, index: idx + 1, total: queue.length, lastSave,
+      repeat, shuffle: shuffleMode, radio: radioOn, video: videoMode, index: idx + 1, total: queue.length, lastSave, liked: isLiked(t),
     };
     fetch('/api/nowplaying', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(np) }).catch(() => {});
   }, 150);
@@ -90,15 +90,26 @@ if ('mediaSession' in navigator) {
   navigator.mediaSession.setActionHandler('pause', () => eng.pause());
   try { navigator.mediaSession.setActionHandler('seekto', d => eng.seek(d.seekTime)); } catch {}
 }
+let tabbed = false;   // whether you last moved around with Tab or with the mouse
+addEventListener('keydown', e => { if (e.key === 'Tab') tabbed = true; }, true);
+addEventListener('pointerdown', () => { tabbed = false; }, true);
 document.addEventListener('keydown', e => {
-  if (['INPUT', 'TEXTAREA'].includes(e.target.tagName) || document.querySelector('dialog[open]')) return;
+  const el = e.target, slider = el.type === 'range';
+  if (document.querySelector('dialog[open]') || (!slider && el.closest?.('input, textarea, select'))) return;
+  if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && !e.shiftKey) { e.preventDefault(); return undoQueue(); }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;   // Ctrl+V pastes a link, it doesn't turn Video on
+  if (slider && /^(Arrow|Home|End|Page)/.test(e.key) && !e.shiftKey) return;   // sliders keep their own arrow keys
+  if (slider && e.shiftKey && /^Arrow(Left|Right)/.test(e.key)) e.preventDefault();
+  if (e.code === 'Space' && tabbed && el.matches?.('button')) return;   // reached with Tab: Space presses it (after a click it's play / pause)
+  if (e.key === 'h' || e.key === 'H') toggleLike();
+  if (e.key === '?') { e.preventDefault(); $('keysDlg').showModal(); }
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   if (e.key === 'ArrowRight' && e.shiftKey) next();
   if (e.key === 'ArrowLeft' && e.shiftKey) prev();
   if (e.key === '/') { e.preventDefault(); if (queueMin) setQueueMin(false); $('filter').focus(); }
   if (e.key === 'v' || e.key === 'V') setVideoMode(!(videoMode || videoFallback));
-  if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey) cycleShuffle();
-  if ((e.key === 'q' || e.key === 'Q') && !e.ctrlKey && !e.metaKey) setQueueMin(!queueMin);
+  if ((e.key === 's' || e.key === 'S')) cycleShuffle();
+  if ((e.key === 'q' || e.key === 'Q')) setQueueMin(!queueMin);
   if (e.key === 'r' || e.key === 'R') cycleRepeat();
   if (e.key === 'f' || e.key === 'F') fsOpen ? closeFs() : openFs();
   if (e.key === 'l' || e.key === 'L') fsOpen ? videoMode || toggleFsLyrics() : toggleLyrics();

@@ -69,9 +69,14 @@ def _fetch_audio(job, video_id, part_path):
                     out.write(chunk)
                     got += len(chunk)
                     job["songProgress"] = round(got / total, 3) if total else 0
+            if total and got != total:   # the connection dropped partway: never keep half a song
+                raise OSError("the connection to YouTube dropped")
             return {"audio/mp4": "m4a", "video/mp4": "mp4", "audio/webm": "webm"}.get(info["type"], "m4a")
         except urllib.error.HTTPError as e:
             if e.code != 403 or attempt == 3:
+                raise
+        except OSError:
+            if attempt == 3:
                 raise
 
 
@@ -79,13 +84,15 @@ def _download_song(job, t, number):
     name = _song_file_name(t)
     folder = pathlib.Path(job["folder"])
     legacy = _safe_name(f'{t.get("artist", "").split(",")[0].strip()} - {t.get("title", "")}')   # older naming ("Tyler - ...")
-    if any(f.suffix != ".part" for n in {name, legacy} for f in folder.glob(f"{glob_escape(n)}.*")):
-        return "skipped"   # already downloaded (a .part is a half-finished one from an interrupted download)
+    have = [f for n in {name, legacy} for f in folder.glob(f"{glob_escape(n)}.*") if f.suffix != ".part"]
+    if any(_is_whole(f) for f in have):   # already downloaded (a cut-off file from an older version is fetched again)
+        remember_existing(t, next(f for f in have if _is_whole(f)))
+        return "skipped"
     part = folder / (name + ".part")
     # The matched video first; if YouTube won't hand over its audio, fall back to the next-best match.
     candidates = [(t.get("video") or {}).get("videoId")] if (t.get("video") or {}).get("videoId") else []
     try:
-        ranked = youtube._cache.get(f'{t.get("artist", "")} - {t["title"]}'.lower()) or youtube._rank_youtube(t["title"], t.get("artist", ""), t.get("durationMs", 0))
+        ranked = youtube.ranked_matches(t["title"], t.get("artist", ""), t.get("durationMs", 0))   # (never one you said was wrong)
         candidates += [c["videoId"] for c in ranked if c["videoId"] not in candidates][:2]
     except Exception:
         pass
@@ -108,7 +115,95 @@ def _download_song(job, t, number):
     part.replace(path)
     if ext in ("m4a", "mp4"):
         _tag_m4a(path, t, number, job["total"])
+    _remember_file(path, video)
     return "done"
+
+
+# ---------- Playing downloaded songs from this PC ----------
+# downloads.json: YouTube video id -> the file it was saved to (inside Music/Sonora). Playback uses the file when
+# there is one, so downloaded songs start at once and play without internet.
+
+_index_lock = threading.Lock()
+AUDIO_TYPES = {".m4a": "audio/mp4", ".mp4": "video/mp4", ".webm": "audio/webm"}
+
+
+def _index_file():
+    return storage.DATA_DIR / "downloads.json"
+
+
+def _remember_file(path, video_id):
+    if storage.DOWNLOAD_ROOT not in path.parents:
+        return
+    rel = path.relative_to(storage.DOWNLOAD_ROOT).as_posix()
+    with _index_lock:
+        index = storage._read_json(_index_file(), {})
+        if index.get(video_id) == rel:
+            return
+        index[video_id] = rel
+        storage._write_json(_index_file(), index)
+
+
+def local_file(video_id):
+    """The downloaded file for a YouTube video, if it's still there (and really inside the downloads folder)."""
+    if not re.fullmatch(r"[\w-]{11}", video_id or ""):
+        return None
+    with _index_lock:
+        rel = storage._read_json(_index_file(), {}).get(video_id)
+    if not isinstance(rel, str):
+        return None
+    path = (storage.DOWNLOAD_ROOT / rel).resolve()
+    ok = storage.DOWNLOAD_ROOT.resolve() in path.parents and path.suffix.lower() in AUDIO_TYPES and path.is_file()
+    return path if ok else None
+
+
+def _is_whole(path):
+    """False for an .m4a that was cut off partway: its last block says it's longer than the file."""
+    if path.suffix.lower() not in (".m4a", ".mp4"):
+        return True
+    try:
+        size, at = path.stat().st_size, 0
+        with path.open("rb") as f:
+            while at < size:
+                f.seek(at)
+                head = f.read(16)
+                if len(head) < 8:
+                    return False
+                n = int.from_bytes(head[:4], "big")
+                if n == 1:   # a 64-bit length follows
+                    n = int.from_bytes(head[8:16], "big")
+                if n == 0:   # "to the end of the file"
+                    return True
+                if n < 8:
+                    return False
+                at += n
+        return size > 0 and at == size
+    except OSError:
+        return True   # (can't be read right now: leave it alone)
+
+
+def remember_existing(t, path):
+    """A song downloaded before Sonora kept track of files: play it from disk too, if it's the length of its match."""
+    video = t.get("video") or {}
+    if path.suffix.lower() != ".m4a" or not video.get("videoId") or not video.get("seconds") or local_file(video["videoId"]):
+        return
+    try:
+        from mutagen.mp4 import MP4
+        if abs(MP4(str(path)).info.length - video["seconds"]) <= 3:
+            _remember_file(path, video["videoId"])
+    except Exception:
+        pass
+
+
+def _look_ahead(folder, t):
+    """Get a song's audio link ready (it's remembered, so its download starts sooner)."""
+    try:
+        if any(f.suffix != ".part" for f in folder.glob(f"{glob_escape(_song_file_name(t))}.*")):
+            return
+        video = (t.get("video") or {}).get("videoId") or \
+            youtube.ranked_matches(t["title"], t.get("artist", ""), t.get("durationMs", 0))[0]["videoId"]
+        youtube.audio_info(video)
+    except Exception:
+        pass   # its own turn will report what's wrong
 
 
 def _song_file_name(t):
@@ -126,9 +221,15 @@ def _run_job(job):
         leftover.unlink(missing_ok=True)
     job["state"] = "running"
     saved_files = []
+    ahead = None
     for n, t in enumerate(job["tracks"], 1):
+        if ahead:
+            ahead.join()   # one lookup at a time
         if job["cancel"]:
             break
+        if n < len(job["tracks"]):   # find the next song's audio while this one downloads (most of the time is waiting)
+            ahead = threading.Thread(target=_look_ahead, args=(folder, job["tracks"][n]), daemon=True)
+            ahead.start()
         job["current"] = f'{t.get("title", "")} · {t.get("artist", "")}'
         job["songProgress"] = 0
         try:

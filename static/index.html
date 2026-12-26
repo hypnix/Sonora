@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sonora</title>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/sonora.css">
 </head>
 <body>
@@ -132,6 +131,7 @@
     <div class="np">
       <div class="ph" id="barArtPh"></div><img id="barArt" alt="" hidden>
       <div style="min-width:0"><div class="ti" id="barTitle">–</div><div class="ar" id="barArtist"></div></div>
+      <button class="icon-btn like" id="likeBtn" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
     </div>
     <div class="center">
       <div class="transport">
@@ -148,6 +148,7 @@
       </div>
     </div>
     <div class="right">
+      <button class="icon-btn on" id="sleepBtn" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.99 12.49a9 9 0 1 1-9.48-9.48 7 7 0 0 0 9.48 9.48z"/></svg></button>
       <button class="avswitch" id="videoSwitch" role="switch" aria-checked="false" aria-label="Show video">
         <span class="av-ico av-audio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg></span><span class="av-ico av-video"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.75-.43L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>
         <span class="av-knob"><span class="k-audio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg></span><span class="k-video"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.75-.43L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span></span>
@@ -165,7 +166,7 @@
 </div>
 <audio id="audio" preload="auto"></audio>
 <audio id="audio2" preload="auto"></audio>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 <div class="notice" id="notice" hidden><span id="noticeText"></span>
   <button class="btn small primary" id="noticeAct"></button>
   <button class="icon-btn" id="noticeClose" aria-label="Dismiss"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
@@ -196,6 +197,7 @@
   <div class="fs-top"><span id="fsClock"></span>
     <div class="fs-right">
       <div class="fs-vol"><button class="icon-btn" id="fsMute" title="Mute (M)" aria-label="Mute"></button><input type="range" id="volume3" min="0" max="150" value="80" aria-label="Volume"><div class="seek-tip" id="fsVolTip"></div></div>
+    <button class="icon-btn like" id="fsLike" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
     <button class="icon-btn" id="fsLyricsBtn" title="Show lyrics (L)" aria-label="Show lyrics"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="17.5" cy="17" r="2.5"/><path d="M20 17V10l2 1"/></svg></button>
     <button class="icon-btn" id="fsClose" title="Exit full screen (F or Esc)" aria-label="Exit full screen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg></button></div></div>
   <div class="fs-content">
@@ -252,6 +254,7 @@
     <input id="discordId" placeholder="Paste your Discord Application ID" autocomplete="off" spellcheck="false">
     <button class="btn small primary">Save</button>
   </form>
+  <button class="link-btn" id="keysBtn" style="margin-top:12px">Keyboard shortcuts (?)</button>
 </div>
 <div class="eq-panel" id="eqPanel" hidden>
   <div class="eq-top"><h4>Audio adjuster</h4>
@@ -280,6 +283,10 @@
     <div><div class="t">Even out volume</div><div class="d">Plays every song at the same loudness, so you stop reaching for the volume</div></div>
     <button class="vswitch" id="levelSwitch" title="Even out volume"><span class="track"></span></button>
   </div>
+  <div class="eq-row">
+    <div style="flex:1"><div class="t">Sleep timer</div><div class="d" id="sleepNote"></div>
+      <div class="chips" id="sleepChips" style="margin-top:10px"></div></div>
+  </div>
 </div>
 <div class="stale" id="staleBanner" hidden>
   Your queue was changed in another tab or window, so this one has stopped to avoid overwriting it.
@@ -297,6 +304,15 @@
       <button class="btn" value="alt" id="askAlt" hidden></button>
       <button class="btn primary" value="ok" id="askOk"></button>
     </div>
+  </form>
+</dialog>
+
+<!-- Keyboard shortcuts (?) -->
+<dialog id="keysDlg">
+  <form method="dialog">
+    <h3>Keyboard shortcuts</h3>
+    <dl class="keys"><dt><kbd>Space</kbd></dt><dd>Play / pause</dd><dt><kbd>Shift + ← →</kbd></dt><dd>Previous / next song</dd><dt><kbd>↑ ↓</kbd></dt><dd>Volume</dd><dt><kbd>M</kbd></dt><dd>Mute</dd><dt><kbd>H</kbd></dt><dd>Like the song (Liked songs)</dd><dt><kbd>S</kbd></dt><dd>Shuffle: off, on, smart</dd><dt><kbd>R</kbd></dt><dd>Repeat</dd><dt><kbd>V</kbd></dt><dd>Video on / off</dd><dt><kbd>L</kbd></dt><dd>Lyrics</dd><dt><kbd>F</kbd></dt><dd>Full screen</dd><dt><kbd>Q</kbd></dt><dd>Minimise the queue</dd><dt><kbd>/</kbd></dt><dd>Search the queue</dd><dt><kbd>Ctrl + Z</kbd></dt><dd>Undo a change to the queue</dd><dt><kbd>Ctrl + V</kbd></dt><dd>Open a copied Spotify or YouTube link</dd><dt><kbd>Esc</kbd></dt><dd>Close what’s open</dd><dt><kbd>Tab, ↑ ↓, Enter</kbd></dt><dd>Move through lists and play</dd></dl>
+    <div class="dlg-actions"><button class="btn primary" value="ok">Close</button></div>
   </form>
 </dialog>
 

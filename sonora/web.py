@@ -1,5 +1,6 @@
 """Sonora's local web server: who may talk to it (Handler._allowed), and every /api/ address the page uses."""
 import hmac
+import http.client
 import json
 import pathlib
 import queue
@@ -127,6 +128,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, library.with_extras(url, spotify.get_spotify_tracks_cached(url)))
             if parsed.path == "/api/library":
                 return self._json(200, library.library_api())
+            if parsed.path == "/api/like":
+                return self._json(200, library.liked_api())
             if parsed.path == "/api/ping":   # a window checking that it's connected
                 return self._json(200, {"ok": True})
             if parsed.path == "/api/nowplaying":
@@ -155,7 +158,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, youtube.search_music_video(
                     qs.get("title", [""])[0], qs.get("artist", [""])[0], int(qs.get("ms", ["0"])[0] or 0)))
             if parsed.path == "/api/prep":  # warm up the next song's audio so it starts instantly
-                youtube.audio_info(qs.get("v", [""])[0])
+                video = qs.get("v", [""])[0]
+                if not downloads.local_file(video):
+                    youtube.audio_info(video)
                 return self._json(200, {"ok": True})
             if parsed.path.startswith("/api/audio/"):
                 return self._stream_audio(parsed.path.rsplit("/", 1)[1])
@@ -261,7 +266,44 @@ class Handler(SimpleHTTPRequestHandler):
         parts = path.strip("/").split("/")
         return parts[2] if len(parts) > 2 else None
 
+    def _send_file(self, path):
+        """A downloaded song, straight from disk (whole, or the part the player asks for)."""
+        with path.open("rb") as f:
+            size = os.fstat(f.fileno()).st_size
+            start, end, status = 0, size - 1, 200
+            asked = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+            if asked and any(asked.groups()):
+                a, b = asked.groups()
+                start, end = (int(a), min(int(b), size - 1) if b else size - 1) if a else (max(0, size - int(b)), size - 1)
+                status = 206 if start <= end and start < size else 416
+            self.send_response(status)
+            self.send_header("Content-Type", downloads.AUDIO_TYPES[path.suffix.lower()])
+            self.send_header("Accept-Ranges", "bytes")
+            if status == 416:
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            left = end - start + 1
+            self.send_header("Content-Length", str(left))
+            self.close_connection = True
+            self.end_headers()
+            f.seek(start)
+            try:
+                while left > 0 and (chunk := f.read(min(left, 256 * 1024))):
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            except OSError:
+                pass   # skipped to another song, or the file went away: closing the connection says so
+
     def _stream_audio(self, video_id):
+        saved = downloads.local_file(video_id)
+        if saved:
+            try:
+                return self._send_file(saved)
+            except PermissionError:
+                pass   # another program has it open: stream it instead
         for attempt in range(3):
             info = youtube.audio_info(video_id, refresh=attempt > 0)
             youtube.wait_until_ready(info)
@@ -275,6 +317,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if e.code != 403 or attempt == 2:  # 403: the link expired or YouTube refused it; try a fresh one
                     raise
         with upstream:
+            # If YouTube drops the connection partway, closing ours is what tells the player the song isn't complete:
+            # it then asks for the rest. (Left open, it would wait forever.)
+            self.close_connection = True
             self.send_response(upstream.status)
             self.send_header("Content-Type", info["type"])
             for h in ("Content-Length", "Content-Range"):
@@ -282,11 +327,13 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_header(h, upstream.headers[h])
             if not upstream.headers.get("Content-Length"):
                 self.send_header("Connection", "close")  # no length: the end of the stream marks the end
-                self.close_connection = True
             self.send_header("Accept-Ranges", "bytes")
             self.end_headers()
-            while chunk := upstream.read(64 * 1024):
-                self.wfile.write(chunk)
+            try:
+                while chunk := upstream.read(64 * 1024):
+                    self.wfile.write(chunk)
+            except (OSError, http.client.HTTPException):
+                pass   # dropped or timed out (or the page moved on): never write an error into the middle of a song
 
     def do_DELETE(self):
         if not self._allowed():
@@ -336,6 +383,11 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/radio":
             try:
                 return self._json(200, radio.radio_tracks(json.loads(self._body() or b"{}")))
+            except Exception as e:
+                return self._json(400, {"error": str(e)})
+        if path == "/api/like":
+            try:
+                return self._json(200, library.liked_api(json.loads(self._body(100_000) or b"{}")))
             except Exception as e:
                 return self._json(400, {"error": str(e)})
         if path == "/api/downloads":
@@ -480,7 +532,7 @@ class Handler(SimpleHTTPRequestHandler):
                                 t["video"] = matches[key]
                             else:
                                 t.pop("video", None)
-                new = {**cur, **{k: new[k] for k in ("idx", "source") if k in new}}
+                new = {**cur, **{k: new[k] for k in ("idx", "source", "pos") if k in new}}
             new["rev"] = rev + 1
             storage._state_mem["state"] = new
             storage._state_mem["dirty"] = True
@@ -517,8 +569,8 @@ def _start_extras():
     _extras_started = True
     def warm_up():
         try:
-            youtube._need_ytdlp()
-        except RuntimeError as e:
+            youtube.warm_up()
+        except Exception as e:
             print(e)
     threading.Thread(target=warm_up, daemon=True, name="load-yt-dlp").start()
     try:

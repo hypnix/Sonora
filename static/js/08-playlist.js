@@ -68,8 +68,14 @@ $('plFind').addEventListener('input', e => {
 $('plFind').addEventListener('keydown', e => { if (e.key === 'Escape' && plQ) { e.stopPropagation(); $('plFindClear').click(); } });
 $('plFindClear').onclick = () => { $('plFind').value = ''; plQ = ''; $('plFindClear').hidden = true; renderPlSongs(); $('plFind').focus(); };
 // The playlist's songs in the order picked in the panel's sort menu
+// (remembered until the songs or the order change: sorting thousands of songs on every redraw was slow. Don't modify it.)
+const plCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 function plList(d) {
-  const t = [...d.tracks], by = f => (a, b) => f(a).localeCompare(f(b), undefined, { sensitivity: 'base', numeric: true });
+  if (d.sorted?.by !== plSort || d.sorted.from !== d.tracks) d.sorted = { by: plSort, from: d.tracks, list: sortPl(d) };
+  return d.sorted.list;
+}
+function sortPl(d) {
+  const t = [...d.tracks], by = f => (a, b) => plCollator.compare(f(a), f(b));
   if (plSort === 'added') return t.sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
   if (plSort === 'added-old') return t.sort((a, b) => (a.addedAt || '\uffff').localeCompare(b.addedAt || '\uffff'));
   if (plSort === 'title') return t.sort(by(x => x.title || ''));
@@ -103,7 +109,7 @@ function renderPlSongs() {
     plSongsFor = key;
     $('plSongs').innerHTML = (q && !rows.length ? `<li class="loading">No songs match “${esc(plQ.trim())}”.</li>` : '') +
       rows.slice(0, plShown).map(([t, i]) => `
-      <li data-i="${i}" title="Play from here"><span class="n">${i + 1}</span>
+      <li data-i="${i}" tabindex="-1" title="Play from here"><span class="n">${i + 1}</span>
         ${artOf(t) ? `<img src="${esc(thumb(artOf(t)))}" alt="" loading="lazy">` : '<div class="ph"></div>'}
         <div class="info"><div class="ti">${esc(t.title)}</div><div class="ar">${esc(t.artist || '')}</div></div>
         <span class="dur">${t.durationMs ? fmt(t.durationMs / 1000) : ''}</span>
@@ -114,6 +120,7 @@ function renderPlSongs() {
         </div></li>`).join('') +
       (rows.length > plShown ? `<li class="loading"><button class="btn small more" data-more>Show ${Math.min(500, rows.length - plShown).toLocaleString()} more</button></li>` : '');
   }
+  keepOneTabStop($('plSongs'), 'li[data-i]');
   const now = songId(queue[idx]);   // the song playing now, if it's in this playlist
   $('plSongs').querySelectorAll('li[data-i]').forEach(li => li.classList.toggle('playing', songId(list[+li.dataset.i]) === now));
 }
@@ -128,12 +135,13 @@ $('plSongs').addEventListener('click', async e => {
     if (!queue[idx] || queueEnded) { enqueue([t], false, true); return toast(`Playing “${t.title}”`); }
     if (sact === 'next') { queue.splice(idx + 1, 0, { ...t, seq: ++seqN }); resolve(queue[idx + 1]); }
     else queue.push({ ...t, seq: ++seqN });
-    animateQueue(); save(); renderQueue();
+    handMade = true; animateQueue(); save(); renderQueue(); upNextChanged();
     return toast(sact === 'next' ? `“${t.title}” plays next` : `Added “${t.title}” to the queue`);
   }
   // Play the playlist in the panel's order, starting at this song (the panel stays open)
   // With shuffle on, that song plays first and the rest of the playlist follows shuffled.
   const arrange = await shuffler(), all = list.map(t => ({ ...t, seq: ++seqN }));
+  keepUndo('Replaced your queue');
   queue = arrange ? [all[i], ...arrange(all.filter((_, k) => k !== i), all[i])] : all;
   idx = -1; showCount = 100; source = null;
   plStarted(p, d);
@@ -372,9 +380,16 @@ $('menu').addEventListener('click', async e => {
       await api('/api/playlists', { name: r.value, tracks: list });
       toast(`Created “${r.value}” with ${what}`);
     } else {
-      const p = await api('/api/playlists/' + id, { append: list });
-      toast(`Added ${what} to “${p.name}”`);
-      refreshOpenPl(id);
+      const have = list.length === 1 ? await api('/api/playlists/' + id) : null;
+      const add = async () => {
+        const p = await api('/api/playlists/' + id, { append: list });
+        toast(`Added ${what} to “${p.name}”`);
+        refreshOpenPl(id); loadLibrary();
+      };
+      if (have?.tracks.some(x => likeKey(x) === likeKey(list[0]))) {
+        return showNotice(`${what} is already in “${have.name}”`, 'Add anyway', () => add().catch(err => toast(err.message, true)));
+      }
+      await add();
     }
     loadLibrary();
   } catch (err) { toast(err.message, true); }
@@ -402,12 +417,12 @@ $('syncDlg').addEventListener('close', async () => {
 
 // Message with a button, e.g. "chill has 2 new songs · Add to queue"
 let noticeTimer;
-function showNotice(text, actionLabel, action) {
+function showNotice(text, actionLabel, action, ms = 15000) {
   $('noticeText').textContent = text;
   $('noticeAct').textContent = actionLabel;
   $('noticeAct').onclick = () => { hideNotice(); action(); };
   $('notice').hidden = false;
-  clearTimeout(noticeTimer); noticeTimer = setTimeout(hideNotice, 15000);
+  clearTimeout(noticeTimer); noticeTimer = setTimeout(hideNotice, ms);
 }
 function hideNotice() { $('notice').hidden = true; clearTimeout(noticeTimer); }
 $('noticeClose').onclick = hideNotice;

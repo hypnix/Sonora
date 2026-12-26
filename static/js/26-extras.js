@@ -40,6 +40,7 @@ async function djOrder() {
         if (after < before - 1e-9) { path.splice(i, j - i + 1, ...path.slice(i, j + 1).reverse()); better = true; }
       }
     }
+    keepUndo('DJ order');
     queue = queue.slice(0, idx + 1).concat(path, without, queue.slice(idx + 1 + N));
     animateQueue(); save(); renderQueue();
     queue.slice(idx + 1, idx + 3).forEach(t => resolve(t)); prefetchAudio();

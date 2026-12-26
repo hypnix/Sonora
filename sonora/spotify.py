@@ -124,21 +124,30 @@ def get_spotify_tracks(url):
     name = entity.get("name") or entity.get("title") or "Playlist"
     result = {"name": name, "image": cover, "owner": entity.get("subtitle", ""), "url": url, "partial": False}
 
+    def page(offset):   # one dropped request shouldn't cost the whole list: try each page up to 3 times
+        for attempt in range(3):
+            try:
+                return _graphql_playlist_page(token, sid, offset, PAGE_SIZE)
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(1 + attempt)
+
     # Playlists: page through the full list (the embed page alone stops at 100 songs).
     if kind == "playlist" and token:
         try:
-            tracks, total, raw = _graphql_playlist_page(token, sid, 0, PAGE_SIZE)
+            tracks, total, raw = page(0)
             # Fetch the remaining pages in parallel so huge (10k-song) playlists load in seconds.
             offsets = range(raw, total, PAGE_SIZE) if raw else []
             with ThreadPoolExecutor(max_workers=5) as pool:
-                for page, _, _ in pool.map(lambda o: _graphql_playlist_page(token, sid, o, PAGE_SIZE), offsets):
-                    tracks += page
-            if tracks:
+                for more, _, _ in pool.map(page, offsets):
+                    tracks += more
+            if tracks or not total:
                 return {**result, "tracks": tracks}
         except Exception as e:
             print("Full playlist fetch failed, falling back to first 100 songs:", e)
 
-    items = entity.get("trackList") or [{
+    items = entity.get("trackList") or [] if kind == "playlist" else entity.get("trackList") or [{
         "title": entity.get("name"),
         "subtitle": ", ".join(a["name"] for a in entity.get("artists", [])),
         "duration": entity.get("duration"),
@@ -152,12 +161,14 @@ def get_spotify_tracks(url):
         "image": cover if kind != "playlist" else "",
         "id": t.get("uri", ""),
     } for t in items if t.get("title")]
-    return {**result, "tracks": tracks, "partial": kind == "playlist" and len(tracks) >= 100}
+    # A playlist read this way has no covers, albums or dates, and stops at 100 songs: never saved over a full copy.
+    return {**result, "tracks": tracks, "partial": kind == "playlist"}
 
 
 RECHECK_AFTER = 10 * 60   # don't re-download a playlist from Spotify more than once every 10 minutes
 _checks = {}              # cache path -> {"event": Event, "result": changes or None}
 _checks_lock = threading.Lock()
+_refreshing = threading.Semaphore(4)   # at most 4 background checks at once ("Smart shuffle everything" opens every playlist)
 
 
 def _diff(old, new):
@@ -197,11 +208,15 @@ def get_spotify_tracks_cached(url):
         if not data.get("partial"):
             storage.PLAYLIST_CACHE.mkdir(exist_ok=True)
             storage._write_json(path, data)
-        _update_profile_count(url, data)
+            _update_profile_count(url, data)
         return data
 
     if cached and kind == "playlist" and cached.get("tracks") and "addedAt" not in cached["tracks"][0]:
-        cached = None    # saved before "date added" was recorded: fetch a fresh copy
+        try:             # saved before "date added" was recorded: fetch a fresh copy
+            fresh = fetch()
+            return {**(cached if fresh.get("partial") else fresh), "refreshing": False}
+        except Exception:   # (or keep using this one if Spotify can't be reached)
+            return {**cached, "refreshing": False}
     if cached is None:   # first time: nothing saved yet, so fetch now
         return {**fetch(), "refreshing": False}
     if time.time() - cached.get("checked", 0) < RECHECK_AFTER:
@@ -214,7 +229,10 @@ def get_spotify_tracks_cached(url):
 
             def background():
                 try:
-                    check["result"] = _diff(cached, fetch())
+                    with _refreshing:
+                        fresh = fetch()
+                    # a partial copy can't tell what changed: don't report its missing songs as removed
+                    check["result"] = {"changed": False} if fresh.get("partial") else _diff(cached, fresh)
                 except Exception as e:
                     print("Background playlist refresh failed:", e)
                     check["result"] = {"changed": False, "error": str(e)}
@@ -303,12 +321,17 @@ def _save_profile(body):
     if not links:
         raise ValueError("No Spotify playlist links found")
 
+    known = {p.get("url"): p for p in old.get("playlists", [])}
+
     def meta(link):
         kind, sid, name = link
+        url = f"https://open.spotify.com/{kind}/{sid}"
+        if pasted and (known.get(url) or {}).get("count"):   # adding a link: only the new ones need looking up
+            return known[url]
         try:
-            return playlist_meta(f"https://open.spotify.com/{kind}/{sid}")
-        except Exception:
-            return {"url": f"https://open.spotify.com/{kind}/{sid}", "name": name or "Playlist", "image": "", "count": 0}
+            return playlist_meta(url)
+        except Exception:   # Spotify didn't answer: keep what's already known about it
+            return known.get(url) or {"url": url, "name": name or "Playlist", "image": "", "count": 0}
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         playlists = list(pool.map(meta, links))

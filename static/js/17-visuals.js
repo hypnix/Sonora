@@ -111,17 +111,21 @@ if (look.colours === 'mine') applyPalette();   // from the start, with or withou
 const viz = {
   get canvas() { return fsOpen ? $('fsViz') : $('viz'); },
   get art() { return fsOpen ? $('fsArt') : $('heroArt'); },
-  raf: 0, levels: null, peak: 0,
+  raf: 0, last: 0, levels: null, peak: 0,
   enabled() { return look.viz !== 'off' && !videoMode && !!queue[idx]; },
   update() {
     $('viz').hidden = !this.enabled();
-    const run = this.enabled() && playing && !document.hidden;
+    // only while it can be seen: not behind Home, Search, Wrapped or lyrics that cover the song
+    const seen = fsOpen || (!$('main').classList.contains('page-mode') && $('wrapped').hidden && !(lyr?.open && !$('main').classList.contains('pl-shown')));
+    const run = this.enabled() && playing && !document.hidden && seen;
     if (run && !this.raf) { fx.resume(); this.raf = requestAnimationFrame(t => this.frame(t)); }
     if (!run && this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; $('heroArt').style.transform = $('fsArt').style.transform = ''; }
     $('fsViz').hidden = !this.enabled();
   },
-  frame() {
+  frame(now) {
     this.raf = requestAnimationFrame(t => this.frame(t));
+    if (now - this.last < 15) return;   // about 60 a second, also on 144 Hz and faster screens
+    this.last = now;
     const an = fx.analyser; if (!an) return;
     const c = this.canvas, dpr = Math.min(2, devicePixelRatio || 1);
     const w = c.clientWidth, h = c.clientHeight;

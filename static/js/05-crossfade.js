@@ -6,10 +6,10 @@ let xf = null;   // { from, to, t0, dur, timer } while a crossfade is running
 let beatPlan = null;   // { timer } while waiting for the beat a beat-matched crossfade starts on
 function cancelBeatPlan() { if (beatPlan) { clearTimeout(beatPlan.timer); beatPlan = null; } }
 function maybeCrossfade() {
-  if (!crossfadeSec || videoMode || xf || beatPlan || !playing || repeat === 'one') return;
+  if (!crossfadeSec || videoMode || videoFallback || xf || beatPlan || !playing || repeat === 'one' || sleep.afterSong) return;
   const d = audioEl.duration, c = audioEl.currentTime;
   if (!isFinite(d) || d < crossfadeSec * 2 + 10) return;   // skip very short tracks
-  const n = idx + 1 < queue.length ? idx + 1 : repeat === 'all' ? 0 : -1;
+  const n = nextIndex();
   const t = queue[n], cur = queue[idx];
   const ready = () => t?.video && spareEl.getAttribute('src') === audioUrl(t.video.videoId) && spareEl.readyState >= 3;
   // Beat-matched: both songs analysed with a clear beat. Plan the start on a beat a few seconds ahead.
@@ -111,15 +111,18 @@ $('xfRange').addEventListener('input', e => { crossfadeSec = +e.target.value; st
 // A song finished on its own: replay it when repeating one song, otherwise move on.
 function songEnded() {
   songFinished(true);
+  if (sleep.afterSong) return sleepAfterSong();
   if (repeat === 'one' && queue[idx]) { eng.seek(0); eng.play(); songStarted(queue[idx]); return; }
   next();
 }
 
 function setPlaying(on) {
+  if (on) { queueEnded = false; misses = 0; eng.videoStart = 0; }
   if (playing === on) return;
   playing = on;
   viz.update();
   renderPlayIcon();
+  if (!on) savePos();
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
   renderQueue();
 }

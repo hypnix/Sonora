@@ -10,7 +10,7 @@ function renderQueue() {
   const f = filterText.toLowerCase();
   const match = t => !f || (t.title + ' ' + t.artist + ' ' + (t.album || '')).toLowerCase().includes(f);
   const row = (t, i) => `
-    <li data-uid="${rowId(t)}" class="row ${i === idx ? 'current' : ''} ${i < idx ? 'played' : ''} ${t.err ? 'err' : ''}" data-i="${i}" draggable="true">
+    <li data-uid="${rowId(t)}" tabindex="-1" class="row ${i === idx ? 'current' : ''} ${i < idx ? 'played' : ''} ${t.err ? 'err' : ''}" data-i="${i}" draggable="true">
       <span class="n">${i === idx ? `<span class="eq ${playing ? '' : 'paused'}"><i></i><i></i><i></i></span>` : i + 1}</span>
       ${artOf(t) ? `<img src="${esc(thumb(artOf(t)))}" alt="" loading="lazy">` : '<div class="ph"></div>'}
       <div class="info"><div class="ti">${esc(t.title)}</div><div class="ar">${t.radio && !t.err ? `<span class="radio-tag" title="Added by Radio">${icon('radio')}</span>` : ''}${esc(t.err ? 'Not found on YouTube' : t.artist)}</div></div>
@@ -49,7 +49,10 @@ function renderQueue() {
   const flip = animateQueueNext && !reduceMotion.matches;
   animateQueueNext = false;
   const before = flip ? new Map([...list.querySelectorAll('.row')].map(r => [r.dataset.uid, r.getBoundingClientRect().top])) : null;
+  const focused = list.contains(document.activeElement) ? document.activeElement.closest('.row')?.dataset.uid : null;
   list.innerHTML = html || '<div class="hint" style="padding:20px">No songs match.</div>';
+  if (focused) list.querySelector(`.row[data-uid="${focused}"]`)?.focus({ preventScroll: true });   // redrawing keeps your place
+  keepOneTabStop(list, '.row');
   if (flip) {
     const maxMove = list.clientHeight, view = list.getBoundingClientRect();
     for (const r of list.querySelectorAll('.row')) {

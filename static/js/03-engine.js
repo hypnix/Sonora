@@ -22,7 +22,8 @@ function clearAudio(el) { el.pause(); el.removeAttribute('src'); el.load(); }
 // Each player's volume = your volume × its fade level (1 normally; changes during a crossfade).
 let baseVolume = 0.8;
 const fadeLevel = new Map();
-function applyElVolume(el) { el.volume = Math.max(0, Math.min(1, baseVolume * (fadeLevel.get(el) ?? 1))); }
+var sleepLevel = 1;   // the sleep timer turns this down over its last seconds
+function applyElVolume(el) { el.volume = Math.max(0, Math.min(1, baseVolume * (fadeLevel.get(el) ?? 1) * sleepLevel)); }
 function stopAudio() { clearAudio(audioEl); clearAudio(spareEl); }
 function bufferNext(id) {
   if (xf) return;   // the spare player is busy fading out the previous song
@@ -31,15 +32,16 @@ function bufferNext(id) {
   spareEl.load();
 }
 const eng = {
+  videoStart: 0,   // where a cued video will start (YouTube's player says 0:00 until it plays)
   load(t, startAt = 0, autoplay = true) {
-    finishCrossfade();
+    finishCrossfade(); clearTimeout(retry.timer);
     if (videoMode && t.mv === undefined) {   // look up the music video first (about a second)
       stopAudio();
       return musicVideo(t).then(() => { if (queue[idx] === t && videoMode) this.load(t, startAt, autoplay); });
     }
-    loadedKey = keyOf(t);
+    loadedKey = keyOf(t); audioStartAt = 0;
     if (videoMode) {
-      stopAudio();
+      stopAudio(); this.videoStart = autoplay ? 0 : startAt;
       const opts = { videoId: vidOf(t), startSeconds: startAt };
       if (!playerReady) { pendingCue = { opts, autoplay }; return; }
       autoplay ? player.loadVideoById(opts) : player.cueVideoById(opts);
@@ -54,7 +56,8 @@ const eng = {
       } else if (audioEl.getAttribute('src') !== url) {
         audioStartAt = startAt;
         audioEl.src = url;
-      } else audioEl.currentTime = startAt;
+      } else if (audioEl.error) { audioStartAt = startAt; audioEl.load(); }   // it failed before: really load it again
+      else audioEl.currentTime = startAt;
       fx.resume();
       if (autoplay) audioEl.play().catch(() => {});
     }
@@ -66,17 +69,22 @@ const eng = {
   },
   play() {
     const t = queue[idx];
-    if (t?.video && loadedKey !== keyOf(t)) return this.load(t, audioStartAt);
+    if (t && !t.video) return playIndex(idx);
+    if (t && leveler.id !== t.video.videoId) songStarted(t);   // the first Play after opening Sonora: media keys, window title, radio
+    if (t && (loadedKey !== keyOf(t) || (!videoMode && audioEl.error))) return this.load(t, loadedKey === keyOf(t) ? this.time() : audioStartAt);
     if (!videoMode) fx.resume();
     videoMode ? playerReady && player.playVideo() : audioEl.play().catch(() => {});
   },
-  pause() { finishCrossfade(); videoMode ? playerReady && player.pauseVideo() : audioEl.pause(); },
+  pause() { finishCrossfade(); clearTimeout(retry.timer); videoMode ? playerReady && player.pauseVideo() : audioEl.pause(); },
   seek(s) {
     finishCrossfade();
     if (loadedKey !== (queue[idx]?.video && keyOf(queue[idx]))) { audioStartAt = s; return; }
     videoMode ? playerReady && player.seekTo(s, true) : (audioEl.currentTime = s);
   },
-  time() { return (videoMode ? (playerReady ? player.getCurrentTime?.() : 0) : audioEl.currentTime) || 0; },
+  time() {
+    if (videoMode) return (playerReady ? player.getCurrentTime?.() : 0) || this.videoStart || 0;
+    return (loadedKey === null ? 0 : audioEl.currentTime) || audioStartAt || 0;   // not loaded yet: where it will start
+  },
   duration() {
     const d = videoMode ? (playerReady ? player.getDuration?.() : 0) : audioEl.duration;
     return isFinite(d) && d > 0 ? d : (queue[idx]?.durationMs || 0) / 1000;
@@ -87,7 +95,7 @@ const eng = {
     for (const el of [audioEl, spareEl]) { applyElVolume(el); el.muted = v == 0; }
     fx.boost = !videoMode && v > 100 ? v / 100 : 1;
     fx.apply();
-    if (playerReady) { player.setVolume(Math.min(v, 100)); v == 0 ? player.mute() : player.unMute(); }
+    if (playerReady) { player.setVolume(Math.min(v, 100) * sleepLevel); v == 0 ? player.mute() : player.unMute(); }
   },
 };
 
@@ -117,6 +125,6 @@ function renderRepeat() {
 }
 function cycleRepeat() {
   repeat = { off: 'all', all: 'one', one: 'off' }[repeat];
-  renderRepeat(); save();
+  renderRepeat(); save(); upNextChanged(); maybeRadio();
   toast({ off: 'Repeat off', all: 'Repeating the queue', one: 'Repeating this song' }[repeat]);
 }

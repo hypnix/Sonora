@@ -22,7 +22,7 @@ function renderHome() {
   }
   const cur = queue[idx], last = hub.last;
   const resumeT = cur || last;
-  const resume = resumeT ? `<div class="hub-resume" data-act="resume" title="${cur ? 'Back to Now playing' : 'Play it again'}">
+  const resume = resumeT ? `<div class="hub-resume" data-act="resume" tabindex="0" title="${cur ? 'Back to Now playing' : 'Play it again'}">
       ${artOf(resumeT) ? `<img src="${esc(artOf(resumeT))}" alt="">` : `<div class="ph">${icon('music')}</div>`}
       <div class="info"><div class="eyebrow">${cur ? (playing ? 'Now playing' : 'Paused') : 'Pick up where you left off'}</div>
         <div class="nm">${esc(resumeT.title)}</div><div class="sub">${esc(resumeT.artist)}</div></div>
@@ -30,11 +30,11 @@ function renderHome() {
     : `<div class="hub-resume" style="cursor:default"><div class="info"><div class="nm">Welcome</div><div class="sub">Play something and it'll show up here</div></div></div>`;
   const shuffleAll = hub.librarySize ? `<button class="hub-shuffle" data-act="shuffle-all"><span class="ic">${SHUFFLE_ICON}</span>
       <div><div class="nm">Smart shuffle everything</div><div class="sub">${hub.librarySize.toLocaleString()} songs from all your playlists · fresh picks first</div></div></button>` : '';
-  const red = hub.rediscover.map((x, i) => `<div class="card" data-act="rediscover" data-i="${i}" title="Play ${esc(x.title)}">
+  const red = hub.rediscover.map((x, i) => `<div class="card" data-act="rediscover" data-i="${i}" tabindex="0" title="Play ${esc(x.title)}">
       <div class="cover">${x.image ? `<img src="${esc(x.image)}" alt="" loading="lazy">` : `<div class="ph">${icon('music')}</div>`}
         <button class="play-fab" aria-label="Play">${icon('play')}</button></div>
       <div class="nm">${esc(x.title)}</div><div class="sub" title="${esc(x.why)}">${esc(x.artist)}</div></div>`).join('');
-  const artists = hub.artists.map((a, i) => `<div class="bubble" data-act="artist" data-i="${i}" title="Start ${esc(a.name)} radio">
+  const artists = hub.artists.map((a, i) => `<div class="bubble" data-act="artist" data-i="${i}" tabindex="0" title="Start ${esc(a.name)} radio">
       <div class="pic">${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : ''}<span class="over">${icon('radio')}</span></div>
       <div class="nm">${esc(a.name)}</div><div class="sub">${fmtMins(a.minutes)}</div></div>`).join('');
   $('home').innerHTML = `
@@ -48,7 +48,7 @@ function playOne(t) {
   homeOpen = false;
   const track = trackOf(t);
   if (!queue[idx] || queueEnded) return enqueue([track], true, true);
-  queue.splice(idx + 1, 0, { ...track, seq: ++seqN });
+  queue.splice(idx + 1, 0, { ...track, seq: ++seqN }); handMade = true;
   animateQueue(); save(); playIndex(idx + 1);
 }
 async function shuffleEverything(btn) {
@@ -115,6 +115,7 @@ function renderNowPlaying() {
   const plArt = plCardMode && !t ? (plOpen.images || []).find(Boolean) || '' : '';   // nothing playing: colours from the playlist
   $('home').hidden = !showHome;
   $('searchView').hidden = !showSearch;
+  viz.update();   // (it rests while Home or Search covers it)
   $('navHome').classList.toggle('on', showHome);
   $('navSearch').classList.toggle('on', showSearch);
   $('main').querySelector('.main-inner').classList.toggle('home-mode', showHome || showSearch);
@@ -126,7 +127,7 @@ function renderNowPlaying() {
   $('videoSwitch').setAttribute('aria-checked', videoMode || videoFallback);
   $('videoSwitch').title = videoMode ? 'Showing video. Click for audio only: no ads, keeps playing in the background (V)'
     : 'Audio only: no ads. Click to show the YouTube video (V)';
-  if (!t) { $('barTitle').textContent = '–'; $('barArtist').textContent = ''; $('backdrop').style.backgroundImage = cssUrl(plArt); $('barArt').hidden = true; $('barArtPh').hidden = false; if (plArt) applyTheme(plArt); return; }
+  if (!t) { renderLike(); $('barTitle').textContent = '–'; $('barArtist').textContent = ''; $('backdrop').style.backgroundImage = cssUrl(plArt); $('barArt').hidden = true; $('barArtPh').hidden = false; if (plArt) applyTheme(plArt); return; }
   const art = artOf(t);
   setBigArt($('heroArt'), art);
   $('heroTitle').textContent = t.title;
@@ -147,6 +148,7 @@ function renderNowPlaying() {
   renderStats();
   if (fsOpen) { renderFsKind(); renderFs(); }
   if (songChanged) animateSongChange();
+  renderLike();
   if (songChanged) reportNowPlaying();
   if (songChanged && lyr && (lyr.open || (fsOpen && fsLyricsOn))) { lyricsLoop(); if (lyr.open) renderLyrics(); }
 }
@@ -178,30 +180,32 @@ $('list').addEventListener('click', e => {
   if (act === 'addto') return openMenu(btn, queue[i]);
   if (act === 'songradio') return songRadio(queue[i]);
   if (act === 'download') return startDownload('Songs', [queue[i]], true);
-  if (act === 'next') { move(i, i < idx ? idx : idx + 1); toast('Playing next'); }
+  if (act === 'next') { move(i, i < idx ? idx : idx + 1); handMade = true; toast('Playing next'); }
   if (act === 'rm') {
+    keepUndo(`Removed “${queue[i].title}”`, true);
     animateQueue();
     queue.splice(i, 1);
     if (i < idx) idx--;
     else if (i === idx) { idx--; save(); return next(); }
   }
-  save(); renderQueue(); renderStats();
+  save(); renderQueue(); renderStats(); upNextChanged();
 });
 
 // Drag and drop reordering
 let dragFrom = null;
+const lowerHalf = (e, li) => { const r = li.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };   // drop above or below this row
 $('list').addEventListener('dragstart', e => { const li = e.target.closest('.row'); if (!li) return; dragFrom = +li.dataset.i; li.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
-$('list').addEventListener('dragend', () => { dragFrom = null; document.querySelectorAll('.row.dragging, .row.drag-over').forEach(r => r.classList.remove('dragging', 'drag-over')); });
+$('list').addEventListener('dragend', () => { dragFrom = null; document.querySelectorAll('.row.dragging, .row.drag-over').forEach(r => r.classList.remove('dragging', 'drag-over', 'drag-below')); });
 $('list').addEventListener('dragover', e => {
   const li = e.target.closest('.row'); if (!li || dragFrom === null) return;
   e.preventDefault();
-  document.querySelectorAll('.row.drag-over').forEach(r => r.classList.remove('drag-over'));
-  li.classList.add('drag-over');
+  document.querySelectorAll('.row.drag-over').forEach(r => r.classList.remove('drag-over', 'drag-below'));
+  li.classList.add('drag-over'); li.classList.toggle('drag-below', lowerHalf(e, li));
 });
 $('list').addEventListener('drop', e => {
   const li = e.target.closest('.row'); if (!li || dragFrom === null) return;
   e.preventDefault();
-  let to = +li.dataset.i; if (dragFrom < to) to--;
-  move(dragFrom, Math.max(0, to)); save(); renderQueue();
+  let to = +li.dataset.i + (lowerHalf(e, li) ? 1 : 0); if (dragFrom < to) to--;
+  move(dragFrom, Math.max(0, to)); handMade = true; save(); renderQueue(); upNextChanged();
 });
 

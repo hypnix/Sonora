@@ -27,16 +27,27 @@ let saveTimer, rev = 0, dirty = false, saving = false, stale = false;
 // whole queue (a 6,000-song queue is ~1.5 MB). Adding, removing or reordering songs sends the whole queue.
 let serverCopy = null, unsavedCopy = null;
 const snapshot = () => ({ seqs: queue.map(t => t.seq).join(','), vids: new Map(queue.map(t => [t.seq, t.video?.videoId || ''])) });
+// How far into the song you are, so reopening Sonora carries on from there. (Barely started or nearly over: from the top.)
+let savedPos = 0;
+function playPos() {
+  const t = queue[idx]; if (!t?.video || queueEnded || (loadedKey !== null && loadedKey !== keyOf(t))) return 0;
+  if (loadedKey === null) return audioStartAt < 10 ? 0 : Math.round(audioStartAt);   // not started since opening: the same spot as before
+  const p = eng.time(), d = eng.duration();
+  return p < 10 || (d && d - p < 15) ? 0 : Math.round(p);
+}
+// (Only counts once it has really moved, so a second window just sitting there never saves over the one that's playing)
+const posMoved = () => !stale && !!queue[idx] && Math.abs(playPos() - savedPos) > 5;
 const stateBody = () => {
   unsavedCopy = snapshot();
+  const pos = unsavedCopy.pos = playPos();
   if (serverCopy && unsavedCopy.seqs === serverCopy.seqs) {
     const matches = {}; let n = 0;
     for (const t of queue) {
       if ((t.video?.videoId || '') !== serverCopy.vids.get(t.seq)) { matches[t.seq] = t.video || null; n++; }
     }
-    if (n <= 200) return JSON.stringify(n ? { patch: true, idx, source, rev, matches } : { patch: true, idx, source, rev });
+    if (n <= 200) return JSON.stringify({ patch: true, idx, source, rev, pos, ...(n ? { matches } : {}) });
   }
-  return JSON.stringify({ queue, idx, source, rev });
+  return JSON.stringify({ queue, idx, source, rev, pos });
 };
 function save() {
   store.set('repeat', repeat);
@@ -52,7 +63,7 @@ async function flushSave() {
   try {
     const r = await fetch('/api/state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: stateBody() });
     if (r.status === 409) return goStale();
-    if (r.ok) { rev = (await r.json()).rev; serverCopy = unsavedCopy; }
+    if (r.ok) { rev = (await r.json()).rev; serverCopy = unsavedCopy; savedPos = serverCopy.pos; }
     else dirty = true;
   } catch { dirty = true; }
   finally { saving = false; }
@@ -64,10 +75,12 @@ function goStale() {
   $('staleBanner').hidden = false;
 }
 addEventListener('pagehide', () => {
-  if (dirty && !stale && !saving) navigator.sendBeacon('/api/state', new Blob([stateBody()], { type: 'application/json' }));
+  if ((dirty || posMoved()) && !stale && !saving) navigator.sendBeacon('/api/state', new Blob([stateBody()], { type: 'application/json' }));
 });
 // Minimized or hidden: save now rather than in a moment, in case the window is closed next
-document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) flushSave(); });
+const savePos = () => { if (posMoved()) { dirty = true; flushSave(); } };   // (also when you pause: see setPlaying)
+document.addEventListener('visibilitychange', () => { if (document.hidden) { savePos(); if (dirty) flushSave(); } });
+setInterval(() => { if (playing) savePos(); }, 60000);
 // Called by the desktop app just before its window closes. Saves synchronously, so everything is on
 // disk before the app shuts its server down (a normal page close can't guarantee that).
 window.sonoraFlush = () => {
@@ -76,7 +89,7 @@ window.sonoraFlush = () => {
     catch { return null; }
   };
   try { listenEnd(false); } catch {}   // the song in progress counts towards Wrapped
-  if (!stale && (dirty || saving)) {
+  if (!stale && (dirty || saving || posMoved())) {
     clearTimeout(saveTimer);
     // a save may still be on its way; this window has the newest queue either way, so don't let a
     // version mismatch with that save stop this one
@@ -104,8 +117,8 @@ async function loadState() {
   source = st.source || null;
   serverCopy = snapshot();   // what the server already has
   render();
-  const t = queue[idx];
-  if (t && !t.video) resolve(t).then(renderNowPlaying);
-  else if (t) eng.cue(t);
+  const t = queue[idx], pos = savedPos = Math.max(0, +st.pos || 0);
+  if (t && !t.video) resolve(t).then(() => { if (queue[idx] === t && t.video && loadedKey === null && !playing) eng.cue(t, pos); renderNowPlaying(); });
+  else if (t) eng.cue(t, pos);
 }
 

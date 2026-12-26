@@ -30,7 +30,7 @@ const fx = {
   on: store.get('eqOn', true),   // master on/off, to compare with and without
   level: store.get('eqLevel', false),
   boost: 1,          // volume above 100% (audio-only)
-  ctx: null, filters: [], pre: null, boostNode: null, levelGain: null, meter: null, comp: null, post: null,
+  ctx: null, filters: [], pre: null, boostNode: null, elGain: new Map(), meter: null, comp: null, post: null,
   eqActive() { return this.level || this.boost > 1 || (this.on && this.gains.some(g => g)); },
   remote: false,     // a remote (the Stream Deck) is showing the visualizer
   active() { return this.eqActive() || look.viz !== 'off' || this.remote; },   // the visualizers also listen here
@@ -42,10 +42,9 @@ const fx = {
     this.pre = ctx.createGain();
     this.filters = EQ_BANDS.map(b => { const f = ctx.createBiquadFilter(); f.type = b.type; f.frequency.value = b.f; f.Q.value = EQ_Q; return f; });
     this.boostNode = ctx.createGain();
-    this.levelGain = ctx.createGain();   // volume leveling: each song turned up or down to the same loudness
     this.comp = ctx.createDynamicsCompressor();
     this.post = ctx.createGain();
-    [this.pre, ...this.filters, this.boostNode, this.levelGain, this.comp, this.post, ctx.destination].reduce((a, b) => (a.connect(b), b));
+    [this.pre, ...this.filters, this.boostNode, this.comp, this.post, ctx.destination].reduce((a, b) => (a.connect(b), b));
     this.meter = ctx.createAnalyser();   // measures the song's loudness (before your volume boost, so leveling never undoes it)
     this.meter.fftSize = 4096;
     this.filters[this.filters.length - 1].connect(this.meter);
@@ -53,7 +52,11 @@ const fx = {
     this.analyser = ctx.createAnalyser();   // taps what you hear, for the visualizer
     this.analyser.fftSize = 2048; this.analyser.smoothingTimeConstant = 0.78;
     this.post.connect(this.analyser);
-    for (const el of [$('audio'), $('audio2')]) ctx.createMediaElementSource(el).connect(this.pre);
+    // Volume leveling: each player has its own level, so in a crossfade the ending song keeps its own
+    for (const el of [$('audio'), $('audio2')]) {
+      const g = ctx.createGain(); this.elGain.set(el, g);
+      ctx.createMediaElementSource(el).connect(g); g.connect(this.pre);
+    }
     this.apply();
   },
   apply() {
@@ -68,7 +71,7 @@ const fx = {
     this.pre.gain.setTargetAtTime(Math.pow(10, -eqBoost * 0.25 / 20), t, 0.05);
     this.boostNode.gain.setTargetAtTime(this.boost, t, 0.05);
     const c = this.comp;
-    if (!this.level) this.levelGain.gain.setTargetAtTime(1, t, 0.1);
+    if (!this.level) this.elGain.forEach(g => g.gain.setTargetAtTime(1, t, 0.1));
     if (this.level || this.boost > 1 || eqBoost > 0) {   // a limiter, so boosted or turned-up songs don't distort
       c.threshold.value = -2; c.knee.value = 0; c.ratio.value = 20; c.attack.value = 0.003; c.release.value = 0.25;
       this.post.gain.setTargetAtTime(1, t, 0.1);
@@ -99,7 +102,7 @@ const leveler = {
     this.id = t?.video?.videoId || null;
     const known = this.id && this.map[this.id];
     this.ms = known || 0; this.n = known ? 60 : 0;
-    if (known) this.apply(0.3);
+    this.apply(0);   // (it's only just starting, so this can't be heard)
   },
   tick() {
     if (!fx.level || !fx.meter || fx.ctx.state !== 'running' || !playing || videoMode) return;
@@ -107,19 +110,22 @@ const leveler = {
     fx.meter.getFloatTimeDomainData(buf);
     // The players' own volume (your volume slider) is applied before this point: undo it, so the leveler
     // measures the song itself and never fights your volume. Two songs mixing (a crossfade) don't count.
-    const vol = audioEl.muted ? 0 : audioEl.volume;
+    // So is this player's own level.
+    const vol = audioEl.muted ? 0 : audioEl.volume, lvl = fx.elGain.get(audioEl).gain.value;
     if (vol < 0.02 || xf) return;
     let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-    const ms = sum / buf.length / (vol * vol);
+    const ms = sum / buf.length / (vol * vol * lvl * lvl);
     if (ms < 1e-5) return;   // below -50 dB: silence or a quiet bit, don't learn from it
     this.n++;
     this.ms += (ms - this.ms) * (this.n < 120 ? 1 / this.n : 1 / 200);   // average the first ~12 s, then follow slowly
     this.apply(this.n < 30 ? 0.6 : 2.5);
   },
   apply(smooth) {
-    if (!fx.level || !this.ms || !fx.levelGain) return;
-    const db = Math.max(-9, Math.min(9, LEVEL_TARGET - 10 * Math.log10(this.ms)));
-    fx.levelGain.gain.setTargetAtTime(Math.pow(10, db / 20), fx.ctx.currentTime, smooth);
+    const g = fx.elGain.get(audioEl)?.gain, now = fx.ctx?.currentTime;
+    if (!fx.level || !g) return;
+    const db = !this.ms ? 0 : Math.max(-9, Math.min(9, LEVEL_TARGET - 10 * Math.log10(this.ms)));
+    if (smooth) return g.setTargetAtTime(Math.pow(10, db / 20), now, smooth);
+    g.cancelScheduledValues(0); g.setValueAtTime(Math.pow(10, db / 20), now);
   },
 };
 
@@ -151,7 +157,11 @@ function drawEq() {
   if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
   const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
   const css = getComputedStyle(document.documentElement);
-  const rgb = name => (css.getPropertyValue(name).match(/[\d.]+/g) || [128, 128, 128]).slice(0, 3).join(',');
+  const rgb = name => {   // '#8d93a3' or 'rgb(141, 147, 163)' -> '141,147,163'
+    g.fillStyle = '#808080'; g.fillStyle = css.getPropertyValue(name).trim();
+    const c = g.fillStyle;
+    return (c[0] === '#' ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : c.match(/[\d.]+/g).slice(0, 3)).join(',');
+  };
   const accent = rgb('--accent'), muted = rgb('--muted');
   // Grid: 0 dB line and ±6 / ±12 dB
   for (const db of [-12, -6, 0, 6, 12]) {
@@ -269,26 +279,43 @@ for (const el of [$('audio'), $('audio2')]) {
   el.addEventListener('playing', () => { if (active()) setPlaying(true); });
   el.addEventListener('pause', () => { if (active()) setPlaying(false); });
   el.addEventListener('ended', () => { if (active()) songEnded(); });
-  el.addEventListener('timeupdate', () => { if (active()) maybeCrossfade(); });
+  el.addEventListener('timeupdate', () => {
+    if (!active()) return;
+    const id = queue[idx]?.video?.videoId;   // playing fine again for a while: it may be retried again if it fails later
+    if (audioRetried.size && el.currentTime > audioRetried.get(id) + 10) audioRetried.delete(id);
+    maybeCrossfade();
+  });
   el.addEventListener('error', () => {
     if (active() && el.getAttribute('src')) audioFailed();
     else if (el === spareEl) clearAudio(el);           // a failed pre-buffer just gets retried on play
   });
 }
 
-const audioRetried = new Set();
+// Trouble that passes by itself (no internet, YouTube busy): wait and try the same song again, keeping its match.
+const TEMPORARY = /reach (YouTube|Sonora)|slow down|just now|getaddrinfo|timed out|urlopen|connection|HTTP Error (429|5)|YouTube changed how/i;
+var retry = { t: null, n: 0, timer: 0 };
+function waitAndRetry(t, pos, why) {
+  if (retry.t !== t) { retry.t = t; retry.n = 0; }
+  const secs = [5, 15, 30, 60][retry.n++];
+  stopPlayback(); audioStartAt = pos;   // (Play tries again right away, from the same spot)
+  if (!secs) { retry.t = null; return toast(`${why} Press Play to try again.`, true); }
+  toast(`${why} Trying again in ${secs} seconds…`, true);
+  retry.timer = setTimeout(() => { if (queue[idx] === t) t.video ? eng.load(t, pos) : playIndex(idx); }, secs * 1000);
+}
+const audioRetried = new Map();   // video -> where it failed: each gets one quiet retry
 async function audioFailed() {
   const t = queue[idx]; if (!t?.video) return;
-  const id = t.video.videoId, pos = audioEl.currentTime || 0;
-  try {
-    await api('/api/prep?v=' + id);
-    if (!audioRetried.has(id)) { audioRetried.add(id); return eng.load(t, pos); }  // a hiccup: retry once
-  } catch (e) {
-    if (/needs yt-dlp/.test(e.message)) {   // (YouTube's own errors mention yt-dlp's help page too)
-      toast('Audio-only mode needs yt-dlp installed, so switching to video', true);
-      return setVideoMode(true);
-    }
+  const id = t.video.videoId, pos = audioEl.currentTime || audioStartAt || 0;
+  // The player only says "error": ask for the first bytes to find out why
+  let why = await fetch(audioUrl(id), { headers: { Range: 'bytes=0-1' } })
+    .then(async r => r.ok ? (r.body?.cancel(), '') : (await r.json()).error || 'error', () => 'Can’t reach Sonora’s server.');
+  if (queue[idx] !== t || t.video?.videoId !== id || videoMode || !audioEl.error) return;   // you've moved on meanwhile
+  if (!why && !audioRetried.has(id)) { audioRetried.set(id, pos); return eng.load(t, pos); }  // a hiccup: retry once
+  if (/needs yt-dlp/.test(why)) {   // (YouTube's own errors mention yt-dlp's help page too)
+    toast('Audio-only mode needs yt-dlp installed, so switching to video', true);
+    return setVideoMode(true);
   }
+  if (TEMPORARY.test(why)) return waitAndRetry(t, pos, /^(Couldn't|YouTube|Can’t)/.test(why) ? why.replace(/;.*|\.?$/, '.') : 'The connection to YouTube dropped.');
   toast('Couldn’t get audio for that video, trying another match…', true);
   wrongVideo(true);
 }

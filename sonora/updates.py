@@ -37,12 +37,25 @@ def _current_update():
     return folder if re.fullmatch(r"yt-dlp-[\w.]+", name) and (folder / "yt_dlp" / "__init__.py").exists() else None
 
 
+def _copy_version(folder):
+    """The version of the yt-dlp copy in a folder, e.g. (2026, 12, 12); () if there isn't one."""
+    try:
+        text = (folder / "yt_dlp" / "version.py").read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    m = re.search(r"__version__\s*=\s*['\"]([\d.]+)", text)
+    return _version(m.group(1)) if m else ()
+
+
 def use_newest_ytdlp():
     """Call before yt-dlp is first imported: puts the newest copy (a downloaded update, else the bundled one) on
     the import path, and clears out older downloaded copies."""
     if not FROZEN:
         return
     newest = _current_update()
+    if newest and _copy_version(BUNDLED) and _copy_version(BUNDLED) >= _copy_version(newest):
+        newest = None   # this Sonora came with a newer (or the same) yt-dlp than the one downloaded earlier
+        (_tools() / "current").unlink(missing_ok=True)
     if _tools().exists():
         for old in _tools().glob("yt-dlp-*"):
             if old != newest:

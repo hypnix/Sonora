@@ -36,11 +36,13 @@ function listItem(rank, img, name, meta, num, frac) {
 }
 
 async function renderWrapped() {
+  const days = wrDays;
   $('wrRange').innerHTML = WR_RANGES.map(([d, t]) => `<button data-days="${d}" class="${d === wrDays ? 'on' : ''}">${t}</button>`).join('');
   $('wrBody').innerHTML = '<div class="wr-empty"><span class="spin"></span></div>';
   let st;
-  try { st = await api('/api/stats?days=' + wrDays); } catch (e) { $('wrBody').innerHTML = `<div class="wr-empty">${esc(e.message)}</div>`; return; }
-  const rangeName = WR_RANGES.find(r => r[0] === wrDays)[1].toLowerCase();
+  try { st = await api('/api/stats?days=' + days); } catch (e) { if (days === wrDays) $('wrBody').innerHTML = `<div class="wr-empty">${esc(e.message)}</div>`; return; }
+  if (days !== wrDays) return;   // another range was picked while this one loaded
+  const rangeName = WR_RANGES.find(r => r[0] === days)[1].toLowerCase();
   if (!st.totalMinutes && !st.plays) {
     $('wrBody').innerHTML = `<div class="wr-empty">Nothing yet for ${rangeName}. Play some music and your stats will build up here.</div>`;
     return;
@@ -109,8 +111,8 @@ $('wrRange').addEventListener('click', e => {
   const d = e.target.dataset.days; if (d === undefined) return;
   wrDays = +d; store.set('wrDays', wrDays); renderWrapped();
 });
-function openWrapped() { listenEnd(false); $('wrapped').hidden = false; renderWrapped(); }   // save the song in progress first
-function closeWrapped() { $('wrapped').hidden = true; }
+function openWrapped() { listenEnd(false); $('wrapped').hidden = false; viz.update(); renderWrapped(); }   // save the song in progress first
+function closeWrapped() { $('wrapped').hidden = true; viz.update(); }
 $('statsBtn').onclick = openWrapped;
 $('wrClose').onclick = closeWrapped;
 $('wrClear').onclick = async () => {

@@ -9,8 +9,9 @@ const SORTS = {
 let sortMode = store.get('playlistSort', 'custom');
 if (!SORTS[sortMode]) sortMode = 'custom';
 let seqN = 0;
+const queueCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
 function sortTracks(list, mode) {
-  const text = k => (a, b) => (!a[k]) - (!b[k]) || (a[k] || '').localeCompare(b[k] || '', undefined, { sensitivity: 'base' });
+  const text = k => (a, b) => (!a[k]) - (!b[k]) || queueCollator.compare(a[k] || '', b[k] || '');
   const cmp = {
     custom: () => 0,
     added_desc: (a, b) => (!a.addedAt) - (!b.addedAt) || (b.addedAt || '').localeCompare(a.addedAt || ''),
@@ -22,6 +23,7 @@ function sortTracks(list, mode) {
   return list.slice().sort((a, b) => cmp(a, b) || (a.seq || 0) - (b.seq || 0));
 }
 function setSort(mode) {
+  keepUndo('Sorted the queue');
   sortMode = mode; store.set('playlistSort', mode);
   if (shuffleMode !== 'off') { shuffleMode = 'off'; store.set('shuffle', 'off'); renderShuffle(); }   // a chosen order replaces shuffle
   queue = queue.slice(0, idx + 1).concat(sortTracks(queue.slice(idx + 1), mode));   // keeps the current song where it is
@@ -54,7 +56,7 @@ document.addEventListener('click', e => { if (!e.composedPath().some(n => n.id =
 
 // arrange: the shuffle to apply (see shuffler); songs are still numbered in their own order, so shuffle can be turned off
 function enqueue(tracks, replace, keepOrder, arrange) {
-  if (replace) { queue = []; idx = -1; showCount = 100; source = null; queueFrom = null; store.set('queueFrom', null); }
+  if (replace) { keepUndo('Replaced your queue'); queue = []; idx = -1; showCount = 100; source = null; queueFrom = null; store.set('queueFrom', null); }
   const startAt = queue.length;
   const idle = idx < 0 || idx >= queue.length || queueEnded;
   // New songs get sequence numbers in their original order, then follow your chosen sort.
@@ -62,8 +64,9 @@ function enqueue(tracks, replace, keepOrder, arrange) {
   const ordered = keepOrder ? fresh : sortTracks(fresh, sortMode);
   queue.push(...(arrange ? arrange(ordered, null) : ordered));
   save(); render();
+  if (!replace && !tracks[0]?.radio) handMade = true;
   if (idle) playIndex(startAt);
-  else queue.slice(idx + 1, idx + 3).forEach(t => resolve(t));
+  else upNextChanged();
 }
 
 let loadingSpotify = false;
@@ -76,7 +79,7 @@ async function loadSpotify(url, replace) {
     enqueue(pl.tracks, replace, isYouTube(url), replace ? await shuffler() : null);   // YouTube playlists keep their own order
     if (pl.tracks.length > 1) remember(pl);        // single songs don't go in "Recent links"
     if (pl.refreshing) watchPlaylistChanges(url);   // saved copy shown; Spotify is being checked in the background
-    toast(`${replace ? 'Playing' : 'Added'} ${songs(pl.tracks.length)} from “${pl.name}”` + (pl.partial ? ' (only the first 100 could load)' : ''));
+    toast(`${replace ? 'Playing' : 'Added'} ${songs(pl.tracks.length)} from “${pl.name}”` + (pl.partial && pl.tracks.length >= 100 ? ' (only the first 100 could load)' : ''));
     return true;
   } catch (e) { toast(e.message, true); return false; }
   finally { loadingSpotify = false; }
@@ -135,5 +138,5 @@ $('pasteDlg').addEventListener('close', async () => {
 });
 
 
-$('clearBtn').onclick = () => { queue = queue.slice(Math.max(idx, 0), idx + 1); idx = queue.length ? 0 : -1; source = null; save(); render(); toast('Queue cleared'); };
+$('clearBtn').onclick = () => { if (queue.length < 2) return; keepUndo('Queue cleared', true); queue = queue.slice(Math.max(idx, 0), idx + 1); idx = queue.length ? 0 : -1; source = null; save(); render(); };
 

@@ -79,22 +79,35 @@ def search_youtube(title, artist, duration_ms, reject=None, skip=()):
     over videos just this once (e.g. one whose audio couldn't be fetched right now)."""
     key = f"{artist} - {title}".lower()
     with _cache_lock:
-        ranked = _cache.get(key)
-        rejects = _cache.setdefault("!rejects", {})
-        if reject and reject not in rejects.setdefault(key, []):
-            rejects[key].append(reject)
-        bad = set(rejects.get(key, [])) | set(skip) | set(_cache.get("!blocked", []))
+        if reject and reject not in _cache.setdefault("!rejects", {}).setdefault(key, []):
+            _cache["!rejects"][key].append(reject)
     if reject:
         _schedule_cache_save()
-    if ranked is None:
-        ranked = _rank_youtube(title, artist, duration_ms)
+    return ranked_matches(title, artist, duration_ms, skip)[0]
+
+
+_researched = {}   # song -> when it was last searched again because all its matches were used up
+
+
+def ranked_matches(title, artist, duration_ms, skip=()):
+    """The song's YouTube matches, best first, without the ones you said were wrong, removed videos and `skip`.
+    When every match it had is wrong or gone, searches again (at most once a day per song)."""
+    key = f"{artist} - {title}".lower()
+    with _cache_lock:
+        ranked = _cache.get(key)
+        gone = set(_cache.get("!rejects", {}).get(key, [])) | set(_cache.get("!blocked", []))
+    used_up = ranked is not None and all(c["videoId"] in gone for c in ranked) and time.time() - _researched.get(key, 0) > 86400
+    if ranked is None or used_up:
+        if used_up:
+            _researched[key] = time.time()
+        ranked = _rank_youtube(title, artist, duration_ms, exclude=gone)
         with _cache_lock:
             _cache[key] = ranked
         _schedule_cache_save()
-    for c in ranked:
-        if c["videoId"] not in bad:
-            return c
-    raise ValueError("No more YouTube matches")
+    good = [c for c in ranked if c["videoId"] not in gone and c["videoId"] not in skip]
+    if not good:
+        raise ValueError("No more YouTube matches")
+    return good
 
 
 def search_music_video(title, artist, duration_ms):
@@ -113,8 +126,7 @@ def search_music_video(title, artist, duration_ms):
     return ranked[0]
 
 
-def _rank_youtube(title, artist, duration_ms, video=False):
-
+def _rank_youtube(title, artist, duration_ms, video=False, exclude=()):
     clean = re.sub(r"\s*[-(\[][^-()\[\]]*(remaster|version|mono|stereo)[^)\]]*[)\]]?\s*$", "", title, flags=re.I)
     title = clean or title
     q = f"{names._first_artist(artist)} {title} {'official video' if video else 'audio'}"
@@ -183,7 +195,8 @@ def _rank_youtube(title, artist, duration_ms, video=False):
                 s -= 15
         return s
 
-    ranked = sorted(enumerate(candidates[:12]), key=lambda rc: -score(rc[1], rc[0]))
+    candidates = [c for c in candidates[:12] if c["videoId"] not in exclude]
+    ranked = sorted(enumerate(candidates), key=lambda rc: -score(rc[1], rc[0]))
     return [c for _, c in ranked[:5]]
 
 
@@ -232,6 +245,16 @@ def _ydl_opts():
 
 
 _ydl_pool = queue.SimpleQueue()
+
+
+def warm_up():
+    """Load yt-dlp's YouTube code and get one downloader ready (yt-dlp loads its sites on first use), so the first
+    song starts sooner, and the daily update can't swap those files halfway through loading them."""
+    _need_ytdlp()
+    ydl = yt_dlp.YoutubeDL(_ydl_opts())
+    for site in ("Youtube", "YoutubeTab", "YoutubeSearch"):
+        ydl.get_info_extractor(site)
+    _ydl_pool.put(ydl)
 
 
 def _extract(video_id):

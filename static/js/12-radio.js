@@ -1,6 +1,9 @@
 // ---------- Matching songs to YouTube ----------
 const pending = new Map();
 var skipped = new WeakMap();   // song -> videos passed over just for now (their audio failed)
+var unreachable = new WeakMap();   // song -> why YouTube couldn't be asked about it just now
+let redrawing = 0;   // several matches arriving together redraw the queue once
+const redrawQueue = () => { redrawing = redrawing || requestAnimationFrame(() => { redrawing = 0; renderQueue(); }); };
 function resolve(t, reject) {
   if (!t || t.video || t.err) return Promise.resolve(t);
   if (pending.has(t)) return pending.get(t);
@@ -8,24 +11,39 @@ function resolve(t, reject) {
   const p = api(`/api/search?title=${encodeURIComponent(t.title)}&artist=${encodeURIComponent(t.artist)}&ms=${t.durationMs || 0}` +
       (reject ? `&reject=${reject}` : '') + (skip ? `&skip=${skip.join(',')}` : ''))
     .then(v => { t.video = v; save(); return t; })
-    .catch(() => { t.err = true; save(); setTimeout(() => delete t.err, 10 * 60e3); return t; })  // allow a retry later
-    .finally(() => { pending.delete(t); renderQueue(); });
+    .catch(e => {
+      // Really not on YouTube (allow a retry later), or just no connection right now (see playIndex)
+      if (/No (more )?YouTube (matches|results)/.test(e.message)) { t.err = true; save(); setTimeout(() => delete t.err, 10 * 60e3); }
+      else unreachable.set(t, e.message);
+      return t;
+    })
+    .finally(() => { pending.delete(t); redrawQueue(); });
   pending.set(t, p);
   return p;
 }
+// The song that plays after this one (the first again when repeating the queue), or -1
+const nextIndex = () => idx + 1 < queue.length ? idx + 1 : repeat === 'all' && queue.length > 1 ? 0 : -1;
 // In audio mode, get the next song's stream ready so it starts the moment this one ends.
 function prefetchAudio() {
   if (videoMode || xf) return;
-  const want = queue[idx + 1];
+  const want = queue[nextIndex()], still = () => !videoMode && queue[nextIndex()] === want;
   resolve(want).then(n => {
-    if (videoMode || !n?.video || queue[idx + 1] !== want) return;
+    if (!n?.video || !still()) return;
     // Look up the stream first (a couple of seconds), then let the spare player buffer it.
     fetch('/api/prep?v=' + n.video.videoId).then(r => {
-      if (!r.ok || videoMode || queue[idx + 1] !== want) return;
+      if (!r.ok || !still()) return;
       bufferNext(n.video.videoId);
       if (crossfadeSec) { beats.want(queue[idx]?.video?.videoId); beats.want(n.video.videoId); }
+      // and look up the one after it, so skipping twice doesn't wait either
+      resolve(queue[nextIndex() + 1]).then(x => { if (x?.video && still()) fetch('/api/prep?v=' + x.video.videoId).catch(() => {}); });
     }).catch(() => {});
   });
+}
+// What's up next changed (added, removed, moved, repeat): get the new next song ready. Waits a moment, so quick edits count once.
+let upNextTimer = 0;
+function upNextChanged() {
+  clearTimeout(upNextTimer);
+  upNextTimer = setTimeout(() => { queue.slice(idx + 1, idx + 3).forEach(t => resolve(t)); prefetchAudio(); }, 300);
 }
 
 // ---------- Playback ----------
@@ -57,7 +75,7 @@ addEventListener('pagehide', () => listenEnd(false));
 let radioOn = store.get('radio', true), radioBusy = false;
 const radioAvoid = new Set();
 function maybeRadio() {
-  if (radioOn && !radioBusy && idx >= 0 && queue.length && queue.length - idx - 1 <= 2) fillRadio();
+  if (radioOn && repeat === 'off' && !radioBusy && idx >= 0 && queue.length && queue.length - idx - 1 <= 2) fillRadio();
 }
 async function fillRadio() {
   if (radioBusy) return;
@@ -74,6 +92,7 @@ async function fillRadio() {
       avoidArtists: [...radioAvoid], count: 10,
     });
     radioBusy = false;
+    if (!queue.includes(seeds[0])) { renderQueue(); return maybeRadio(); }   // you started something else meanwhile
     if (r.tracks.length) { enqueue(r.tracks, false, true); toast(`Radio added ${songs(r.tracks.length)} like these`); }
   } catch (e) { radioBusy = false; toast('Radio: ' + e.message, true); }
   renderQueue();
@@ -102,27 +121,49 @@ function songFinished(finished) {
   listenEnd(finished);
 }
 
+let playToken = 0;   // goes up with every "play this": an older one that's still being found then gives up
+let misses = 0;      // songs in a row that couldn't be found
+function stopPlayback() {
+  playToken++;
+  eng.pause();
+  if (!videoMode) clearAudio(audioEl);
+  loadedKey = null; audioStartAt = 0; eng.videoStart = 0;
+  setPlaying(false);
+}
 async function playIndex(i, reject) {
   if (i < 0 || i >= queue.length) return;
   homeOpen = false;   // (stay on Search if that's where the song was picked)
   songFinished(false);
-  idx = i; queueEnded = false; animateQueue(); save(); render();
   const t = queue[i];
+  if (!t.video) stopPlayback();   // it has to be found first: the old song must not play on under the new title
+  const token = ++playToken;
+  clearTimeout(retry.timer);
+  idx = i; queueEnded = false; audioStartAt = 0; animateQueue(); save(); render();
   await resolve(t, reject);
-  if (idx !== i) return;                 // skipped while searching
+  if (token !== playToken || queue[idx] !== t) return;   // skipped, or something else was played, while searching
   renderNowPlaying();
-  if (t.err) { toast(`Couldn't find “${t.title}”, skipping`, true); return next(); }
+  if (!t.video && !t.err) return waitAndRetry(t, 0, (unreachable.get(t) || 'Couldn’t reach YouTube').split('.')[0] + '.');
+  if (t.err) {
+    if (++misses >= Math.min(queue.length, 10)) {
+      misses = 0; queueEnded = true; render();
+      return toast('Couldn’t find these songs on YouTube', true);
+    }
+    toast(`Couldn't find “${t.title}”, skipping`, true);
+    await new Promise(r => setTimeout(r, 300));   // (a whole list of them must never freeze the window)
+    if (token === playToken) next();
+    return;
+  }
   endVideoFallback();
   eng.load(t);
   songStarted(t);
-  queue.slice(i + 1, i + 3).forEach(x => resolve(x).then(x => videoMode && musicVideo(x)));  // pre-match the next two
+  queue.slice(idx + 1, idx + 3).forEach(x => resolve(x).then(x => videoMode && musicVideo(x)));  // pre-match the next two
   prefetchAudio();
 }
 
 function next() {
   if (idx + 1 < queue.length) playIndex(idx + 1);
   else if (repeat !== 'off' && queue.length) playIndex(0);   // 'one' also loops if you skip past the end
-  else { setPlaying(false); queueEnded = true; render(); if (radioOn) fillRadio(); }
+  else { stopPlayback(); queueEnded = true; render(); if (radioOn && queue.length) fillRadio(); }
 }
 function prev() {
   if (eng.time() > 3) return eng.seek(0);
@@ -131,7 +172,7 @@ function prev() {
 function togglePlay() {
   if ((idx < 0 || !queue[idx]) && queue.length) return playIndex(0);
   const t = queue[idx]; if (!t) return;
-  if (!t.video) return playIndex(idx);
+  if (!t.video) return pending.has(t) ? undefined : playIndex(idx);   // still being found: it plays as soon as it is
   if (playing) return eng.pause();
   eng.play();
   prefetchAudio();
@@ -182,13 +223,16 @@ renderPlayIcon();
 // it keeps playing and radio replaces what's coming up next.
 async function songRadio(t) {
   if (!t) return;
+  const live = t === queue[idx];
   toast(`Starting radio from “${t.title}”…`);
   await resolve(t);
   if (!t.video) return toast(`Couldn't find “${t.title}” on YouTube`, true);
   try {
     const r = await api('/api/radio', { seeds: [t.video.videoId], exclude: [t.video.videoId], recentArtists: [t.artist], count: 15 });
     const picks = r.tracks.filter(x => x.title.toLowerCase() !== t.title.toLowerCase());
-    if (t === queue[idx]) {
+    if (live) {
+      if (!queue.includes(t)) return;   // you started something else meanwhile
+      keepUndo('Replaced what was up next');
       queue = queue.slice(0, idx + 1).concat(picks.map(x => ({ ...x, seq: ++seqN })));
       animateQueue(); save(); renderQueue(); prefetchAudio();
     } else {

@@ -30,6 +30,7 @@
   .ctl .opt.on { color: var(--accent); }
   .ctl .opt.on::after { content: ""; position: absolute; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); transform: translateY(12px); }
   .ctl .opt { position: relative; }
+  #like.on::after { display: none; } #like.on path { fill: currentColor; }
   .ctl .smart::before { content: "✦"; position: absolute; top: -3px; right: 1px; font-size: 9px; line-height: 1; color: var(--accent); }
   .ctl .play { width: 32px; height: 32px; background: var(--text); color: #111; margin: 0 3px; }
   .ctl .play:hover { background: #fff; transform: scale(1.05); }
@@ -92,6 +93,7 @@
       <button id="next" title="Next" aria-label="Next"><svg class="ico" viewBox="0 0 24 24"><path class="solid" d="m5 4 10 8-10 8z"/><path d="M19 5v14"/></svg></button>
       <button class="opt" id="repeat" title="Repeat" aria-label="Repeat"></button>
       <span class="spacer"></span>
+      <button class="opt" id="like" aria-label="Like"><svg class="ico" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
       <button class="opt" id="add" title="Add to playlist" aria-label="Add to playlist"><svg class="ico" viewBox="0 0 24 24"><path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"/></svg></button>
       <div class="vol" id="vol">
         <div class="slide"><input type="range" id="volume" min="0" max="150" step="1" aria-label="Volume"></div>
@@ -141,6 +143,7 @@ function render() {
   $('repeat').innerHTML = ICO(REPEAT, rep === 'one' ? '<text x="12" y="15.2" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">1</text>' : '');
   $('repeat').classList.toggle('on', rep !== 'off');
   $('repeat').title = { off: 'Repeat: off', all: 'Repeat: the queue', one: 'Repeat: this song' }[rep];
+  $('like').classList.toggle('on', !!np.liked); $('like').title = np.liked ? 'Remove from Liked songs' : 'Add to Liked songs';
   const v = np.volume ?? 80;
   $('mute').innerHTML = ICO(SPEAKER, v === 0 ? '<path d="m22 9-6 6M16 9l6 6"/>' : v < 50 ? '<path d="M16 9a5 5 0 0 1 0 6"/>' : '<path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/>');
   $('mute').title = v === 0 ? 'Unmute' : 'Mute';
@@ -183,6 +186,7 @@ $('shuffle').onclick = () => {
 };
 $('repeat').onclick = () => { np.repeat = { off: 'all', all: 'one', one: 'off' }[np.repeat || 'off']; render(); send('repeat'); };
 $('mute').onclick = () => { send('mute'); };
+$('like').onclick = () => { np.liked = !np.liked; render(); flash($('like')); send('like'); say(np.liked ? 'Added to Liked songs' : 'Removed from Liked songs'); };
 $('volume').addEventListener('input', e => {
   volDrag = true; $('vol').classList.add('drag'); showVol();
   send('volume', +e.target.value);

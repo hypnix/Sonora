@@ -5,7 +5,6 @@ Started by the "Sonora" shortcut (pythonw.exe, or Sonora.exe when installed with
 no console window."""
 import json
 import os
-import socket
 import subprocess
 import sys
 import threading
@@ -29,12 +28,6 @@ def _quiet_console():
         sys.stderr = sys.stderr or log
 
 
-def _port_in_use():
-    with socket.socket() as s:
-        s.settimeout(0.3)
-        return s.connect_ex(("127.0.0.1", web.PORT)) == 0
-
-
 def _update_tools():
     # YouTube changes often and updates to yt-dlp fix playback; they take effect next time Sonora opens.
     # Once a day is plenty, so opening Sonora doesn't download anything most of the time. Only yt-dlp is
@@ -47,8 +40,8 @@ def _update_tools():
     except OSError:
         pass
     try:
-        youtube._need_ytdlp()   # let it finish loading first, so the update never swaps files mid-import
-    except RuntimeError:
+        youtube.warm_up()   # load all of it first, so the update never swaps files mid-import
+    except Exception:
         pass
     if updates.FROZEN:   # Sonora.exe: no pip, so download the new release itself (see sonora/updates.py)
         try:
@@ -70,12 +63,22 @@ def _update_tools():
 
 
 def _start_server():
-    moved = storage.migrate_data()
-    if moved:
-        youtube._load_cache()
-    httpd = web.Server(("127.0.0.1", web.PORT), web.Handler)   # this PC only, and only one copy
+    httpd = web.Server(("127.0.0.1", web.PORT), web.Handler)   # this PC only, and only one copy (OSError if it's taken)
+    try:
+        storage.migrate_data()
+        youtube._load_cache()   # another copy (the browser version) may have been saving matches until now
+    except Exception:
+        httpd.server_close()   # don't sit on the port without answering
+        raise
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
+
+
+def _try_start():
+    try:
+        return _start_server()
+    except OSError:   # another copy of Sonora is serving
+        return None
 
 
 def _focus_running_app():
@@ -105,27 +108,24 @@ def main():
     import webview
 
     # Already open? Bring that window forward instead of opening a second copy.
-    if _port_in_use() and _focus_running_app():
+    # (Just try to start: asking first whether the port is taken makes Windows wait 0.3 s each time.)
+    state = {"httpd": _try_start()}
+    if not state["httpd"] and _focus_running_app():
         return
     # The browser version (Start Sonora.bat) may be serving, or an old copy may still be closing: wait a moment
     # for the port, then start our own server. A watchdog below takes over if the other server goes away later,
     # so this window is never left without a server (that would make saves fail).
-    state = {"httpd": None}
     for _ in range(20):
-        if not _port_in_use():
+        if state["httpd"]:
             break
         threading.Event().wait(0.25)
-    if not _port_in_use():
-        state["httpd"] = _start_server()
+        state["httpd"] = _try_start()
 
     def watchdog():
         while True:
             threading.Event().wait(2)
-            if state["httpd"] is None and not _port_in_use():
-                try:
-                    state["httpd"] = _start_server()
-                except OSError:
-                    pass
+            if state["httpd"] is None:
+                state["httpd"] = _try_start()
     threading.Thread(target=watchdog, daemon=True).start()
     threading.Thread(target=_update_tools, daemon=True).start()
 
@@ -364,7 +364,8 @@ def main():
         httpd.shutdown()
         httpd.server_close()   # free the port right away so reopening Sonora works immediately
     storage.flush_state()   # the queue is written shortly after changes; make sure the last ones are on disk
-    youtube._save_cache()
+    if httpd:   # (otherwise another copy is serving, and has newer matches than this one loaded)
+        youtube._save_cache()
     os._exit(0)   # don't wait on background work (the tools update); everything is already saved
 
 

@@ -13,7 +13,7 @@ MINI_HANDLER = None    # set by the desktop app: open (True), close (False) or t
 # GET  /api/nowplaying                        -> title, artist, cover, playing, volume, position...
 # Each open Sonora window listens on /api/control/events and reports what it's playing.
 CONTROL_ACTIONS = {"playpause", "play", "pause", "next", "prev", "prevtrack", "volume", "volup", "voldown", "mute",
-                   "seek", "seekto", "shuffle", "repeat", "radio", "video", "fullscreen", "savesong"}
+                   "seek", "seekto", "shuffle", "repeat", "radio", "video", "fullscreen", "savesong", "like"}
 _control_clients = {}              # window id -> queue of commands for it
 _control_lock = threading.Lock()
 _now_playing = {}                  # last report from a window, plus "client" and "at"

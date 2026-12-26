@@ -30,7 +30,7 @@ async function runSearch(q) {
   renderSearchIdeas();
   $('searchResults').innerHTML = '<div class="wr-empty"><span class="spin"></span> Searching YouTube…</div>';
   try { searchResults = (await api('/api/ytsearch?q=' + encodeURIComponent(q))).tracks; }
-  catch (e) { $('searchResults').innerHTML = `<div class="wr-empty">${esc(e.message)}</div>`; return; }
+  catch (e) { if (q === searchQuery) $('searchResults').innerHTML = `<div class="wr-empty">${esc(e.message)}</div>`; return; }
   if (q !== searchQuery) return;   // a newer search was started
   if (!searchResults.length) { $('searchResults').innerHTML = `<div class="wr-empty">Nothing found for “${esc(q)}”.</div>`; return; }
   $('searchResults').innerHTML = `
