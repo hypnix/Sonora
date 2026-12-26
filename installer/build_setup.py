@@ -52,7 +52,7 @@ def main():
 
     py = WORK / "env" / "Scripts" / "python.exe"
     # (the build environment lives in the temp folder, which Windows cleans now and then: remake it if it's broken)
-    if py.exists() and subprocess.run([str(py), "-c", "import sys"], capture_output=True).returncode != 0:
+    if py.exists() and subprocess.run([str(py), "-m", "pip", "--version"], capture_output=True).returncode != 0:
         print("The build environment is broken (probably cleaned up with other temp files); making a new one")
         shutil.rmtree(WORK / "env", ignore_errors=True)
     if not py.exists():
