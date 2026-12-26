@@ -44,7 +44,7 @@ function renderPl() {
   $('plMini').innerHTML = `${cover(imgs)}
     <div class="pl-mini-text"><div class="pl-eyebrow">${esc(p.eyebrow)}</div><div class="pl-mini-name">${esc(p.name)}</div><div class="pl-mini-meta">${p.meta}</div></div>
     <div class="pl-mini-acts">${p.loading ? '' : `<button class="mini-play" data-pact="play" title="${plPlayTitle()}" aria-label="Play or pause">${plPlayIcon()}</button>` +
-      (p.data?.tracks?.length === 1 ? '' : `<button class="icon-btn" data-pact="shuffle" title="Smart shuffle play" aria-label="Shuffle">${icon('shuffle')}</button>`)}</div>`;
+      (p.data?.tracks?.length === 1 ? '' : `<button class="icon-btn" data-pact="shuffle" title="Shuffle play" aria-label="Shuffle">${icon('shuffle')}</button>`)}</div>`;
   $('plKind').textContent = p.eyebrow;
   $('plName').textContent = p.name;
   $('plMeta').innerHTML = p.meta;
@@ -52,7 +52,7 @@ function renderPl() {
   const b = (act, ic, title) => `<button class="icon-btn" data-pact="${act}"${act === 'addto' ? ' data-act="addto"' : ''} title="${title}" aria-label="${title}">${icon(ic)}</button>`;
   $('plActions').innerHTML = p.loading ? '' :
     `<button class="play-big" data-pact="play" title="${plPlayTitle()}" aria-label="Play or pause">${plPlayIcon()}</button>` +
-    (one ? '' : b('shuffle', 'shuffle', 'Smart shuffle play')) +
+    (one ? '' : b('shuffle', 'shuffle', 'Shuffle play')) +
     b('queue', 'listPlus', 'Add to queue') +
     b('addto', 'plus', 'Add to a playlist') +
     (mine ? b('edit', 'pencil', 'Edit playlist') : '') +
@@ -117,7 +117,7 @@ function renderPlSongs() {
   const now = songId(queue[idx]);   // the song playing now, if it's in this playlist
   $('plSongs').querySelectorAll('li[data-i]').forEach(li => li.classList.toggle('playing', songId(list[+li.dataset.i]) === now));
 }
-$('plSongs').addEventListener('click', e => {
+$('plSongs').addEventListener('click', async e => {
   if (e.target.closest('[data-more]')) { plShown += 500; return renderPlSongs(); }
   const li = e.target.closest('li[data-i]'); if (!li || !plOpen?.data) return;
   const p = plOpen, d = p.data, i = +li.dataset.i, list = plList(d);
@@ -132,9 +132,12 @@ $('plSongs').addEventListener('click', e => {
     return toast(sact === 'next' ? `“${t.title}” plays next` : `Added “${t.title}” to the queue`);
   }
   // Play the playlist in the panel's order, starting at this song (the panel stays open)
-  queue = list.map(t => ({ ...t, seq: ++seqN })); idx = -1; showCount = 100; source = null;
+  // With shuffle on, that song plays first and the rest of the playlist follows shuffled.
+  const arrange = await shuffler(), all = list.map(t => ({ ...t, seq: ++seqN }));
+  queue = arrange ? [all[i], ...arrange(all.filter((_, k) => k !== i), all[i])] : all;
+  idx = -1; showCount = 100; source = null;
   plStarted(p, d);
-  save(); render(); playIndex(i);
+  save(); render(); playIndex(arrange ? 0 : i);
   toast(`Playing “${p.name}” from “${list[i].title}”`);
 });
 $('plMin').onclick = e => { e.stopPropagation(); plMin = true; renderNowPlaying(); };
@@ -177,17 +180,12 @@ async function plAction(act, btn) {
   if (act === 'download') return startDownload(d.name, tracks);
   if (act === 'addto') return openMenu(btn, tracks);
   if (act === 'queue') { enqueue(tracks, false, p.keep || sorted); return toast(`Added ${songs(tracks.length)} to the queue`); }
-  let list = tracks;
-  if (act === 'shuffle') {
-    let hist = {};
-    try { hist = (await api('/api/history')).songs; } catch {}
-    list = smartOrder([...tracks], null, hist);
-  }
+  if (act === 'shuffle' && shuffleMode === 'off') { shuffleMode = 'smart'; store.set('shuffle', 'smart'); renderShuffle(); }
   plMin = true;   // collapse to the cover so the new song is in view
-  enqueue(list, true, act === 'shuffle' || p.keep || sorted);
+  await playList(tracks, p.keep || sorted);
   plStarted(p, d);
   renderNowPlaying();
-  toast(`${act === 'shuffle' ? 'Shuffling' : 'Playing'} “${p.name}”` + (tracks.length > 1 ? ` (${songs(tracks.length)})` : ''));
+  toast(`${shuffleMode !== 'off' ? 'Shuffling' : 'Playing'} “${p.name}”` + (tracks.length > 1 ? ` (${songs(tracks.length)})` : ''));
 }
 $('plActions').addEventListener('click', e => { const btn = e.target.closest('[data-pact]'); if (btn) plAction(btn.dataset.pact, btn); });
 // Paste a Spotify / YouTube link anywhere (outside a text box) to open it
@@ -290,7 +288,7 @@ async function playSaved(id, replace) {
   try {
     const p = await api('/api/playlists/' + id);
     if (!p.tracks.length) return toast('That playlist is empty');
-    enqueue(p.tracks, replace);
+    enqueue(p.tracks, replace, false, replace ? await shuffler() : null);
     if (replace) { source = { id: p.id, name: p.name }; save(); renderQueue(); }
     toast(`${replace ? 'Playing' : 'Added'} “${p.name}” (${songs(p.tracks.length)})`);
   } catch (e) { toast(e.message, true); }

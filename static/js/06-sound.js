@@ -1,5 +1,6 @@
 // ---------- Look: song colours + visualizer settings ----------
-const look = { tint: store.get('lookTint', true), viz: store.get('lookViz', 'bars') };  // viz: bars | wave | off
+// colours: song (from the cover) | mine (your own) | plain (Sonora's). Older versions only had song on/off (lookTint).
+const look = { colours: store.get('lookColours', store.get('lookTint', true) ? 'song' : 'plain'), viz: store.get('lookViz', 'bars') };  // viz: bars | wave | off
 
 // ---------- Audio adjuster (equalizer + volume leveling) ----------
 // Runs the audio-only players through the Web Audio API. YouTube's video player can't be processed

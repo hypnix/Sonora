@@ -30,16 +30,56 @@ function smartOrder(list, before, hist) {
   return spaceArtists(list.map(t => ({ t, k: Math.pow(Math.random(), 1 / shuffleWeight(t, hist, now)) }))
     .sort((a, b) => b.k - a.k).map(x => x.t), before);
 }
-async function smartShuffle() {
+function plainShuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  return list;
+}
+// How to arrange songs in the current shuffle mode: a function (list, songBefore) => list, or null when shuffle is off
+async function shuffler() {
+  if (shuffleMode === 'off') return null;
+  if (shuffleMode === 'on') return list => plainShuffle(list.slice());
   let hist = {};
   try { hist = (await api('/api/history')).songs; } catch {}
-  queue = queue.slice(0, idx + 1).concat(smartOrder(queue.slice(idx + 1), queue[idx], hist));
+  return (list, before) => smartOrder(list, before, hist);
+}
+// Play a playlist from the top, shuffled if shuffle is on
+async function playList(tracks, keepOrder) { enqueue(tracks, true, keepOrder, await shuffler()); }
+// The button goes off -> shuffle -> smart shuffle -> off. Only what's coming up is rearranged, never the song playing.
+async function setShuffle(mode) {
+  const was = shuffleMode;
+  shuffleMode = mode; store.set('shuffle', mode); renderShuffle();
+  const arrange = await shuffler();
+  if (shuffleMode !== mode) return;   // clicked again while the history loaded
+  const cur = queue[idx], rest = queue.slice(idx + 1);
+  let order;
+  if (arrange) {
+    // Remember the order things were in (songs you dragged or set to play next included), so "off" can bring it back:
+    // songs are numbered in list order, and "off" sorts by that number.
+    if (was === 'off' && sortMode === 'custom' && rest.some((t, i) => t.seq <= (i ? rest[i - 1] : cur || { seq: 0 }).seq)) rest.forEach(t => { t.seq = ++seqN; });
+    order = arrange(rest, cur);
+  } else {   // carry on from the current song's own place; songs from before it that haven't played come at the end
+    const all = sortTracks(cur ? [cur, ...rest] : rest, sortMode), at = all.indexOf(cur);
+    order = all.slice(at + 1).concat(all.slice(0, Math.max(at, 0)));
+  }
+  queue = queue.slice(0, idx + 1).concat(order);
   animateQueue(); save(); renderQueue();
-  toast('Smart shuffle: songs you haven’t heard lately first, no artist twice in a row');
+  toast({ off: 'Shuffle off: back to the original order', on: 'Shuffle on: random order',
+    smart: 'Smart shuffle: songs you haven’t heard lately first, artists spread out' }[mode]);
   queue.slice(idx + 1, idx + 3).forEach(t => resolve(t));
   prefetchAudio();
 }
-$('shuffleBtn').onclick = smartShuffle;
+const cycleShuffle = () => setShuffle({ off: 'on', on: 'smart', smart: 'off' }[shuffleMode]);
+function renderShuffle() {
+  if (typeof reportNowPlaying === 'function') reportNowPlaying();
+  const label = { off: 'Shuffle: off', on: 'Shuffle: on', smart: 'Smart shuffle: on' }[shuffleMode];
+  for (const id of ['shuffleBtn', 'fsShuffle']) {
+    const b = $(id);
+    b.classList.toggle('on', shuffleMode !== 'off'); b.classList.toggle('smart', shuffleMode === 'smart');
+    b.title = label + ' (click to change, S)'; b.setAttribute('aria-label', label);
+  }
+}
+$('shuffleBtn').onclick = cycleShuffle;
+renderShuffle();
 
 // Progress + volume
 const setFill = (el, pct) => el.style.setProperty('--p', pct + '%');

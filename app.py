@@ -149,6 +149,10 @@ def main():
             win.native.Icon = Icon(str(ICON))
         except Exception as e:
             print("Couldn't set the window icon:", e)
+        try:
+            follow_full_screen()
+        except Exception as e:
+            print("Couldn't set up full screen:", e)
         try:   # Previous / Play-Pause / Next when you hover the taskbar icon
             import taskbar
             # When this window's server is the one running, the buttons ask it directly (no network calls)
@@ -158,10 +162,41 @@ def main():
         except Exception as e:
             print("Couldn't add the taskbar buttons:", e)
 
+    def follow_full_screen():
+        # When the page (or YouTube's own button) asks for full screen, WebView2 only fills the window and leaves
+        # the rest to us: cover the whole screen, title bar and taskbar included, and put the window back afterwards.
+        from System.Windows.Forms import FormWindowState
+        form, view, before = win.native, win.native.browser.webview, {}
+
+        def changed(sender, _args):
+            try:
+                want = bool(sender.ContainsFullScreenElement)
+                if want == bool(form.is_fullscreen):
+                    return
+                if want:
+                    before["maximized"] = form.WindowState == FormWindowState.Maximized
+                    if before["maximized"]:   # so its normal size is what's remembered
+                        form.WindowState = FormWindowState.Normal
+                    form.toggle_fullscreen()
+                else:
+                    form.toggle_fullscreen()
+                    if before.get("maximized"):
+                        form.WindowState = FormWindowState.Maximized
+            except Exception as e:
+                print("Full screen:", e)
+
+        def attach(*_):
+            view.CoreWebView2.ContainsFullScreenElementChanged += changed
+        if view.CoreWebView2:
+            attach()
+        else:
+            view.CoreWebView2InitializationCompleted += attach
+
     minimized = {"on": False}
 
     def remember_size(w, h):
-        if not minimized["on"] and w > 200 and h > 200:   # minimizing reports a tiny size; don't keep that
+        full = getattr(win.native, "is_fullscreen", False)
+        if not minimized["on"] and not full and w > 200 and h > 200:   # minimizing reports a tiny size; don't keep that
             size.update(width=w, height=h)
 
     def bring_to_front():

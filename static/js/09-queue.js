@@ -77,6 +77,18 @@ function renderStats() {
   m.title = `${idx.toLocaleString()} played · ${songs(queue.length - idx - 1)} and ${fmtLong(left)} to go · queue ends ${endsText}`;
 }
 
+// ---------- Minimise the queue ----------
+// Shrinks the queue to a thin strip (Q, or the arrow next to its title), giving the room to the song. Remembered.
+let queueMin = store.get('queueMin', false);
+function setQueueMin(on) {
+  queueMin = on; store.set('queueMin', on);
+  $('app').classList.toggle('queue-min', on);
+  $('queueOpen').hidden = !on;
+}
+$('queueMinBtn').onclick = () => setQueueMin(true);
+$('queueOpen').onclick = () => setQueueMin(false);
+setQueueMin(queueMin);
+
 // ---------- Motion ----------
 // Skipped automatically if Windows' "show animations" setting is off.
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');

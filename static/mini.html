@@ -30,6 +30,7 @@
   .ctl .opt.on { color: var(--accent); }
   .ctl .opt.on::after { content: ""; position: absolute; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); transform: translateY(12px); }
   .ctl .opt { position: relative; }
+  .ctl .smart::before { content: "✦"; position: absolute; top: -3px; right: 1px; font-size: 9px; line-height: 1; color: var(--accent); }
   .ctl .play { width: 32px; height: 32px; background: var(--text); color: #111; margin: 0 3px; }
   .ctl .play:hover { background: #fff; transform: scale(1.05); }
   .ctl .spacer { flex: 1; }
@@ -85,7 +86,7 @@
     <div class="ti pywebview-drag-region" id="ti">Nothing playing</div>
     <div class="ar pywebview-drag-region" id="ar">Open Sonora and pick a song</div>
     <div class="ctl">
-      <button class="opt" id="shuffle" title="Smart shuffle" aria-label="Smart shuffle"><svg class="ico" viewBox="0 0 24 24"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg></button>
+      <button class="opt" id="shuffle" title="Shuffle" aria-label="Shuffle"><svg class="ico" viewBox="0 0 24 24"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg></button>
       <button id="prev" title="Previous" aria-label="Previous"><svg class="ico" viewBox="0 0 24 24"><path class="solid" d="M19 20 9 12l10-8z"/><path d="M5 19V5"/></svg></button>
       <button class="play" id="play" title="Play/Pause" aria-label="Play/Pause"></button>
       <button id="next" title="Next" aria-label="Next"><svg class="ico" viewBox="0 0 24 24"><path class="solid" d="m5 4 10 8-10 8z"/><path d="M19 5v14"/></svg></button>
@@ -133,6 +134,9 @@ function render() {
   $('ti').textContent = has ? np.title : np.open === false ? 'Sonora is closed' : 'Nothing playing';
   $('ar').textContent = has ? (np.artist || '') : 'Open Sonora and pick a song';
   $('play').innerHTML = np.playing ? PAUSE : PLAY;
+  const shuf = np.shuffle || 'off';
+  $('shuffle').classList.toggle('on', shuf !== 'off'); $('shuffle').classList.toggle('smart', shuf === 'smart');
+  $('shuffle').title = { off: 'Shuffle: off', on: 'Shuffle: on', smart: 'Smart shuffle: on' }[shuf];
   const rep = np.repeat || 'off';
   $('repeat').innerHTML = ICO(REPEAT, rep === 'one' ? '<text x="12" y="15.2" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">1</text>' : '');
   $('repeat').classList.toggle('on', rep !== 'off');
@@ -173,7 +177,10 @@ async function poll() {
 $('play').onclick = () => { np.playing = !np.playing; np.position = position(); at = Date.now(); render(); send('playpause'); };
 $('next').onclick = () => send('next');
 $('prev').onclick = () => send('prev');
-$('shuffle').onclick = () => { flash($('shuffle')); send('shuffle'); say('Shuffled what’s coming up'); };
+$('shuffle').onclick = () => {
+  np.shuffle = { off: 'on', on: 'smart', smart: 'off' }[np.shuffle || 'off'];
+  render(); flash($('shuffle')); send('shuffle', np.shuffle); say({ off: 'Shuffle off', on: 'Shuffle on', smart: 'Smart shuffle on' }[np.shuffle]);
+};
 $('repeat').onclick = () => { np.repeat = { off: 'all', all: 'one', one: 'off' }[np.repeat || 'off']; render(); send('repeat'); };
 $('mute').onclick = () => { send('mute'); };
 $('volume').addEventListener('input', e => {

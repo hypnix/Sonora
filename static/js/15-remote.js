@@ -9,7 +9,7 @@ const REMOTE = {
   mute: () => toggleMute(),
   seek: v => eng.seek(Math.max(0, Math.min(eng.duration() - 1, eng.time() + (+v || 0)))),
   seekto: v => eng.seek(+v || 0),
-  shuffle: () => smartShuffle(), repeat: () => cycleRepeat(),
+  shuffle: v => ['off', 'on', 'smart'].includes(v) ? setShuffle(v) : cycleShuffle(), repeat: () => cycleRepeat(),
   radio: () => { radioOn = !radioOn; store.set('radio', radioOn); renderQueue(); maybeRadio(); toast(radioOn ? 'Radio on' : 'Radio off'); },
   video: () => setVideoMode(!(videoMode || videoFallback)), fullscreen: () => fsOpen ? closeFs() : openFs(),
   vizon: () => remoteViz.start(), vizoff: () => remoteViz.stop(),
@@ -76,7 +76,7 @@ function reportNowPlaying() {
     const np = {
       client: CLIENT_ID || '', title: t?.title || '', artist: t?.artist || '', album: t?.album || '', image: artOf(t) || '',
       playing: !!playing && !!t, volume, volumeMax: maxVolume(), muted: volume === 0, position: Math.round(eng.time() || 0), duration: Math.round(eng.duration() || 0),
-      repeat, radio: radioOn, video: videoMode, index: idx + 1, total: queue.length, lastSave,
+      repeat, shuffle: shuffleMode, radio: radioOn, video: videoMode, index: idx + 1, total: queue.length, lastSave,
     };
     fetch('/api/nowplaying', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(np) }).catch(() => {});
   }, 150);
@@ -95,11 +95,13 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   if (e.key === 'ArrowRight' && e.shiftKey) next();
   if (e.key === 'ArrowLeft' && e.shiftKey) prev();
-  if (e.key === '/') { e.preventDefault(); $('filter').focus(); }
+  if (e.key === '/') { e.preventDefault(); if (queueMin) setQueueMin(false); $('filter').focus(); }
   if (e.key === 'v' || e.key === 'V') setVideoMode(!(videoMode || videoFallback));
+  if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey) cycleShuffle();
+  if ((e.key === 'q' || e.key === 'Q') && !e.ctrlKey && !e.metaKey) setQueueMin(!queueMin);
   if (e.key === 'r' || e.key === 'R') cycleRepeat();
   if (e.key === 'f' || e.key === 'F') fsOpen ? closeFs() : openFs();
-  if (e.key === 'l' || e.key === 'L') fsOpen ? toggleFsLyrics() : toggleLyrics();
+  if (e.key === 'l' || e.key === 'L') fsOpen ? videoMode || toggleFsLyrics() : toggleLyrics();
   if (e.key === 'Escape' && fsOpen) closeFs();
   if (e.key === 'Escape' && !$('wrapped').hidden) closeWrapped();
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setVolume(volume + (e.key === 'ArrowUp' ? 5 : -5)); toast(`Volume ${volume}%`); }

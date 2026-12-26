@@ -81,6 +81,20 @@ function lyricsLoop() {
   if (!want && lyr.timer) { clearInterval(lyr.timer); lyr.timer = 0; }
   if (want) loadLyrics(queue[idx]);
 }
+// With a playlist open, lyrics sit beside it, or in front of it (the button at the top of the lyrics; remembered).
+// Where there isn't room for both, they're always in front.
+var lyricsSide = store.get('lyricsSide', true);
+function renderLyricsPlace() {
+  $('lyricsView').classList.toggle('beside', lyricsSide);
+  $('lySide').title = $('lySide').ariaLabel = lyricsSide ? 'Show lyrics in front of the playlist' : 'Show lyrics beside the playlist';
+  $('lySide').classList.toggle('on', lyricsSide);
+}
+$('lySide').onclick = () => {
+  lyricsSide = !lyricsSide; store.set('lyricsSide', lyricsSide); renderLyricsPlace();
+  setTimeout(() => lyricsTick(true), 50);   // the lines wrap differently: centre the current one again
+};
+renderLyricsPlace();
+const lyricsInFront = () => lyr.open && getComputedStyle($('lyricsView')).zIndex === '7';   // (see .lyrics-view in sonora.css)
 function toggleLyrics(on = !lyr.open) {
   lyr.open = on; $('lyricsView').hidden = !on; $('lyricsBtn').classList.toggle('on', on);
   if (on) renderLyrics();

@@ -102,8 +102,8 @@
     },
     {
       "UUID": "com.sonora.player.shuffle",
-      "Name": "Smart Shuffle",
-      "Tooltip": "Shuffle what's coming up (songs you haven't heard lately first)",
+      "Name": "Shuffle",
+      "Tooltip": "Shuffle: off, on, or smart (songs you haven't heard lately first). Press to change.",
       "Icon": "imgs/actions/shuffle",
       "Controllers": [
         "Keypad"

@@ -19,16 +19,23 @@ function renderFs() {
   const n = queue[idx + 1];
   $('fsNext').innerHTML = n ? `Up next · <b>${esc(n.title)}</b> · ${esc(n.artist)}` : '';
 }
+// With Video on, full screen is the video itself; with audio only it's the cover view. Switching between the two (V, or a
+// song whose video can't be shown) keeps you in full screen. The video isn't moved in the page: that would restart it.
+function renderFsKind() {
+  const vid = fsOpen && videoMode;
+  document.body.classList.toggle('vfs', vid);
+  $('fs').hidden = !fsOpen || vid;
+}
 function openFs() {
   if (!queue[idx]) return toast('Play something first');
-  fsOpen = true; $('fs').hidden = false;
+  fsOpen = true; renderFsKind();
   renderFs(); renderPlayIcon(); fsWake(); viz.update();
   $('fsLyric').innerHTML = ''; lyricsLoop(); lyricsTick(true);
   document.documentElement.requestFullscreen?.().catch(() => {});   // real full screen; the view also works without it
 }
 function closeFs() {
   if (!fsOpen) return;
-  fsOpen = false; $('fs').hidden = true;
+  fsOpen = false; renderFsKind();
   clearTimeout(fsIdleTimer);
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   viz.update(); lyricsLoop();
@@ -37,10 +44,10 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 $('fs').addEventListener('mousemove', fsWake);
 $('fs').addEventListener('click', fsWake);
 $('fsBtn').onclick = openFs;
-$('fsClose').onclick = closeFs;
+$('fsClose').onclick = $('vfsClose').onclick = closeFs;
 $('heroArt').addEventListener('click', openFs);
 $('fsPrev').onclick = prev;
-$('fsShuffle').onclick = smartShuffle;
+$('fsShuffle').onclick = cycleShuffle;
 $('fsRepeat').onclick = cycleRepeat;
 $('fsPlay').onclick = togglePlay;
 $('fsNextBtn').onclick = next;

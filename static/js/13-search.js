@@ -85,6 +85,8 @@ $('searchResults').addEventListener('click', e => {
 $('navSearch').addEventListener('click', () => searchOpen ? (searchOpen = false, renderNowPlaying()) : openSearch());
 // Esc on the playlist page goes back to what was showing
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && plOpen && !plMin && !document.querySelector('dialog[open]') && !fsOpen && !e.target.closest?.('input, textarea')) { plMin = true; renderNowPlaying(); }
+  if (e.key === 'Escape' && plOpen && !plMin && !document.querySelector('dialog[open]') && !fsOpen && !e.target.closest?.('input, textarea')) {
+    if (lyricsInFront()) return toggleLyrics(false);   // lyrics are covering the playlist: close those first
+    plMin = true; renderNowPlaying(); }
 });
 

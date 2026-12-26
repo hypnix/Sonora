@@ -62,10 +62,9 @@ async function shuffleEverything(btn) {
     const k = (t.id || `${t.title}|${t.artist}`).toLowerCase();
     if (t.title && !seen.has(k)) { seen.add(k); all.push(trackOf(t)); }
   }
-  let hist = {};
-  try { hist = (await api('/api/history')).songs; } catch {}
+  shuffleMode = 'smart'; store.set('shuffle', 'smart'); renderShuffle();
   homeOpen = false;
-  enqueue(smartOrder(all, null, hist), true, true);
+  await playList(all, true);
   toast(`Smart shuffle: ${songs(all.length)} from all your playlists, fresh picks first`);
 }
 async function artistRadio(a) {
@@ -108,6 +107,7 @@ function renderNowPlaying() {
   $('plView').hidden = !panelShown;
   $('plMini').hidden = !(plCardMode && (plMin || showSearch));
   $('main').querySelector('.main-inner').classList.toggle('card-open', panelShown);
+  $('main').classList.toggle('pl-shown', panelShown);
   store.set('plState', plOpen ? { kind: plOpen.kind, key: plOpen.key, min: plMin } : null);
   $('main').classList.toggle('page-mode', showHome || showSearch);
   document.querySelectorAll('.lib-item').forEach(el => el.classList.toggle('open', plCardMode && el.dataset.key === plOpen.key));
@@ -145,7 +145,7 @@ function renderNowPlaying() {
        <button class="link" id="songRadioBtn" title="Keep this song playing and fill what's next with similar songs">Song radio</button>`
     : '<span class="spin"></span><span>Finding on YouTube…</span>';
   renderStats();
-  if (fsOpen) renderFs();
+  if (fsOpen) { renderFsKind(); renderFs(); }
   if (songChanged) animateSongChange();
   if (songChanged) reportNowPlaying();
   if (songChanged && lyr && (lyr.open || (fsOpen && fsLyricsOn))) { lyricsLoop(); if (lyr.open) renderLyrics(); }

@@ -72,7 +72,11 @@ $('miniBtn').onclick = openMini;
 
 // ---------- Look panel ----------
 function renderLook() {
-  $('tintSwitch').classList.toggle('on', look.tint);
+  $('colourChips').innerHTML = [['song', 'Match the song'], ['mine', 'My colours'], ['plain', 'Sonora']]
+    .map(([k, t]) => `<button data-colours="${k}" class="${look.colours === k ? 'on' : ''}">${t}</button>`).join('');
+  $('swatches').hidden = look.colours !== 'song';
+  $('palette').hidden = look.colours !== 'mine';
+  renderPalette();
   $('vizChips').innerHTML = [['bars', 'Bars'], ['wave', 'Wave'], ['off', 'Off']]
     .map(([k, t]) => `<button data-viz="${k}" class="${look.viz === k ? 'on' : ''}">${t}</button>`).join('');
   $('vizNote').textContent = videoMode ? 'Shows with Video off. YouTube’s player can’t be listened in on.' : '';
@@ -91,7 +95,28 @@ $('discordSetup').onsubmit = async e => {
   catch (err) { toast(err.message, true); }
 };
 $('discordSwitch').onclick = () => { store.set('discord', !store.get('discord', false)); pushSettings(); renderLook(); setTimeout(renderLook, 5000); };
-$('tintSwitch').onclick = () => { look.tint = !look.tint; store.set('lookTint', look.tint); renderLook(); applyTheme(artOf(queue[idx])); };
+// Your own colours: start from a ready-made set or pick each one; the page changes as you pick, and it's saved
+function renderPalette() {
+  const same = p => Object.keys(p).every(k => p[k].toLowerCase() === palette[k].toLowerCase());
+  $('palettePresets').innerHTML = Object.entries(PALETTES).map(([n, p]) =>
+    `<button data-preset="${n}" class="${same(p) ? 'on' : ''}" title="${n}" aria-label="${n} colours" style="background:linear-gradient(135deg, ${p.bg} 0 40%, ${p.glow} 40% 68%, ${p.accent} 68%)"></button>`).join('');
+  document.querySelectorAll('#palette input[data-colour]').forEach(i => { i.value = palette[i.dataset.colour]; });
+  const shown = readablePalette(palette);
+  $('paletteNote').hidden = !Object.keys(shown).some(k => shown[k].toLowerCase() !== palette[k].toLowerCase());
+}
+function setColours(mode) {
+  look.colours = mode; store.set('lookColours', mode);
+  applyTheme(artOf(queue[idx])); renderLook();
+}
+$('colourChips').addEventListener('click', e => { const k = e.target.dataset.colours; if (k) setColours(k); });
+$('palettePresets').addEventListener('click', e => {
+  const p = PALETTES[e.target.dataset.preset]; if (!p) return;
+  palette = { ...p }; store.set('palette', palette); applyPalette(); renderPalette();
+});
+$('palette').addEventListener('input', e => {
+  const k = e.target.dataset.colour; if (!k || !isHex(e.target.value)) return;
+  palette = { ...palette, [k]: e.target.value }; store.set('palette', palette); applyPalette(); renderPalette();
+});
 $('vizChips').addEventListener('click', e => {
   const k = e.target.dataset.viz; if (!k) return;
   look.viz = k; store.set('lookViz', k); renderLook(); viz.update();

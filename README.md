@@ -92,7 +92,7 @@ with Windows. If you added the Stream Deck plugin, remove it in the Stream Deck 
 - **Your library** filters: **All / Pinned / Saved / Spotify / Recent**, 🔍 to find a playlist, ＋ for a new playlist
   or to paste a list of songs. Hover a playlist for ＋ (add to queue) and ⋯ (Pin, Edit, Download, Remove).
   📌 **Pinned** playlists sit at the top and come first in "Add to playlist".
-- **Playlist panel:** clicking a playlist opens it in the middle with **Play**, **Smart shuffle**, add to queue, add
+- **Playlist panel:** clicking a playlist opens it in the middle with **Play**, **Shuffle**, add to queue, add
   to playlist, edit and download, plus a search box and **Sort** (playlist order, date added newest / oldest first,
   title, artist, album, duration shortest / longest). Hover a song for play next, add to queue or add to a playlist.
   ⤡ (or Esc) tucks it into a small header above the queue.
@@ -105,6 +105,8 @@ with Windows. If you added the Stream Deck plugin, remove it in the Stream Deck 
 - **Queue** (right): drag to reorder, hover for play next or remove, search it with `/`. **Sort** (arrows) has the same
   orders as playlists, plus **DJ order (tempo flow)**: rearranges the next 40 songs so the tempo flows smoothly from
   song to song like a DJ set (each song's tempo is worked out once, about 30 s for 40 new songs, then remembered).
+- **Shuffle button** (or `S`) goes off, shuffle, smart shuffle. Shuffle is a plain random mix; off puts the songs still
+  to come back in their own order. It stays on for the next playlist you play.
 - **Smart shuffle** mixes the songs still to come, favouring ones you haven't heard lately and pushing back ones you
   keep skipping, never the same artist twice in a row. **Repeat** cycles off › whole queue › this song.
 - **Radio** (switch at the bottom of the queue): when the queue runs out, adds similar songs from YouTube's mixes of
@@ -116,7 +118,8 @@ with Windows. If you added the Stream Deck plugin, remove it in the Stream Deck 
   YouTube won't let a video play outside youtube.com, it plays that song's audio instead.
 - **Volume:** up to **150%** with video off, to boost quiet uploads (YouTube's player stops at 100%). ↑/↓ = ±5%,
   M = mute, or scroll over it.
-- **Keys:** Space play/pause · Shift+→ / Shift+← next/previous · ↑/↓ volume · M mute · R repeat · V video ·
+- **Keys:** Space play/pause · Shift+→ / Shift+← next/previous · ↑/↓ volume · M mute · R repeat · S shuffle (off / on / smart) ·
+  V video · Q minimise the queue ·
   F full screen · L lyrics (in full screen: lyrics on / off) · `/` search the queue. Media keys work too.
 
 ### Sound (Audio adjuster, 🎚 next to the volume; video off only)
@@ -129,12 +132,14 @@ with Windows. If you added the Stream Deck plugin, remove it in the Stream Deck 
   the same level. It ignores quiet intros and your own volume, and remembers each song.
 
 ### Looking at it
-- **Full screen** (`F`, or click the cover): huge cover, title, visualizer and a song-coloured background, plus the
+- **Full screen** (`F`, or click the cover): with Video on, the video itself fills the screen. With audio only: huge cover, title, visualizer and a song-coloured background, plus the
   current and next lyric line (switch them on or off with the lyrics button at the top, or `L`; remembered). Controls
   and the cursor hide after 3 seconds; F or Esc exits.
 - **Lyrics** (`L`, or the lyrics button in the player bar): time-synced lyrics; the line being sung lights up and
-  stays centred, click a line to jump there. From [LRCLIB](https://lrclib.net) (free and open).
-- **Look** (🎨): **Match colours to the song** (the page takes on each cover's colours), **Visualizer** (bars, wave
+  stays centred, click a line to jump there. With a playlist open they
+  sit beside it, or in front of it (the button at the top of the lyrics switches). From [LRCLIB](https://lrclib.net) (free and open).
+- **Minimise the queue** (`Q`, or the arrow next to its title): shrinks it to a thin strip; click the strip to bring it back.
+- **Look** (🎨): **Colours** (match each cover, your own palette for background, glow, buttons and text, or Sonora's), **Visualizer** (bars, wave
   or off) and **Show on Discord**.
 - **Mini player** (picture-in-picture button): a small always-on-top window with the cover, shuffle / previous /
   play-pause / next / repeat, add to playlist, volume (point at the speaker for a slider, click to mute) and a

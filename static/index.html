@@ -100,6 +100,7 @@
       <div class="ly-head">
         <img id="lyArt" alt="">
         <div class="tt"><b id="lyTitle"></b><span id="lyArtist"></span></div>
+        <button class="icon-btn" id="lySide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M11 4v16"/></svg></button>
         <button class="icon-btn" id="lyClose" title="Close lyrics (L)" aria-label="Close lyrics"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <div class="ly-body" id="lyBody"></div>
@@ -109,9 +110,11 @@
 
   <!-- Queue -->
   <aside class="panel queue">
+    <button class="queue-open" id="queueOpen" hidden title="Show the queue (Q)" aria-label="Show the queue"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>Queue</span></button>
     <div class="pl-mini" id="plMini" hidden title="Show the playlist's songs"></div>
     <div class="q-head">
-      <div class="q-title"><h3>Queue</h3><span class="meta" id="qMeta"></span></div>
+      <div class="q-title"><h3>Queue</h3><span class="meta" id="qMeta"></span>
+        <button class="icon-btn" id="queueMinBtn" title="Minimise the queue (Q)" aria-label="Minimise the queue"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button></div>
       <div class="q-source" id="qSource" hidden></div>
       <div class="q-tools">
         <input id="filter" type="search" placeholder="Search the queue">
@@ -132,7 +135,7 @@
     </div>
     <div class="center">
       <div class="transport">
-        <button class="icon-btn opt" id="shuffleBtn" title="Smart shuffle: favours songs you haven't heard lately, no artist twice in a row" aria-label="Smart shuffle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg></button>
+        <button class="icon-btn opt" id="shuffleBtn" title="Shuffle" aria-label="Shuffle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg></button>
         <button class="icon-btn" id="prevBtn" title="Previous (Shift+←)" aria-label="Previous"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M19 20 9 12l10-8z"/><path d="M5 19V5"/></svg></button>
         <button class="play" id="playBtn" title="Play/Pause (Space)" aria-label="Play/Pause"></button>
         <button class="icon-btn" id="nextBtn" title="Next (Shift+→)" aria-label="Next"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="m5 4 10 8-10 8z"/><path d="M19 5v14"/></svg></button>
@@ -205,7 +208,7 @@
       <div class="fs-lyric" id="fsLyric"></div>
       <div class="fs-progress"><span id="fsCur">0:00</span><div class="fs-track" id="fsTrack"><div class="fs-fill" id="fsFill"></div><div class="seek-tip" id="fsTip"></div></div><span id="fsDur">0:00</span></div>
       <div class="fs-controls">
-        <button class="icon-btn side" id="fsShuffle" title="Smart shuffle" aria-label="Smart shuffle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg></button>
+        <button class="icon-btn side" id="fsShuffle" title="Shuffle" aria-label="Shuffle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg></button>
         <button class="icon-btn" id="fsPrev" aria-label="Previous"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M19 20 9 12l10-8z"/><path d="M5 19V5"/></svg></button>
         <button class="play" id="fsPlay" aria-label="Play/Pause"></button>
         <button class="icon-btn" id="fsNextBtn" aria-label="Next"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="m5 4 10 8-10 8z"/><path d="M19 5v14"/></svg></button>
@@ -215,6 +218,7 @@
     </div>
   </div>
 </div>
+<button class="vfs-close" id="vfsClose" title="Exit full screen (F or Esc)" aria-label="Exit full screen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
 <div class="vol-pop" id="volPop" hidden>
   <button class="icon-btn" id="popMute" title="Mute" aria-label="Mute"></button>
   <input type="range" id="volume2" min="0" max="150" value="80" aria-label="Volume">
@@ -223,9 +227,18 @@
 <div class="eq-panel" id="lookPanel" hidden>
   <div class="eq-top"><h4>Look</h4></div>
   <div class="eq-row" style="margin-top:0;padding-top:0;border:0">
-    <div><div class="t">Match colours to the song</div><div class="d">The page takes on the colours of each cover</div>
-      <div class="swatches" id="swatches"></div></div>
-    <button class="vswitch" id="tintSwitch" title="Match colours to the song"><span class="track"></span></button>
+    <div style="flex:1"><div class="t" style="margin-bottom:8px">Colours</div><div class="chips" id="colourChips"></div>
+      <div class="swatches" id="swatches"></div>
+      <div class="palette" id="palette" hidden>
+        <div class="palette-presets" id="palettePresets"></div>
+        <div class="palette-pick">
+          <label><input type="color" data-colour="bg"><span>Background</span></label>
+          <label><input type="color" data-colour="glow"><span>Glow</span></label>
+          <label><input type="color" data-colour="accent"><span>Buttons</span></label>
+          <label><input type="color" data-colour="text"><span>Text</span></label>
+        </div>
+        <div class="d" id="paletteNote" hidden>Adjusted so everything stays readable (backgrounds stay dark)</div>
+      </div></div>
   </div>
   <div class="eq-row">
     <div style="flex:1"><div class="t" style="margin-bottom:8px">Visualizer</div><div class="chips" id="vizChips"></div>

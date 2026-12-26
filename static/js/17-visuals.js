@@ -48,21 +48,62 @@ function extractTheme(url) {
   p.catch(() => themeCache.delete(url));
   return p;
 }
+// ---------- Your own colours ----------
+// Four colours you pick in Look. Each is nudged only as far as it takes to keep things readable: the background stays
+// dark (Sonora's pages are light on dark), and text and buttons stand out from it.
+const PALETTES = {
+  Midnight: { bg: '#141a33', glow: '#3b4bb8', accent: '#8fa2ff', text: '#eef1ff' },
+  Forest: { bg: '#12241c', glow: '#2f7a55', accent: '#63d69a', text: '#ecf7f1' },
+  Ember: { bg: '#2a1512', glow: '#a8432a', accent: '#ff8a5c', text: '#fff1ea' },
+  Violet: { bg: '#21143a', glow: '#7a3bc2', accent: '#c08bff', text: '#f5efff' },
+  Ocean: { bg: '#0e2430', glow: '#1f7f97', accent: '#4fd0e6', text: '#e9f8fb' },
+  Mono: { bg: '#17181b', glow: '#3a3d45', accent: '#e6e8ee', text: '#f4f5f8' },
+};
+const isHex = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+let palette = { ...PALETTES.Midnight, ...Object.fromEntries(Object.entries(store.get('palette', {})).filter(([k, c]) => k in PALETTES.Midnight && isHex(c))) };
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const rgbHex = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+const mixHex = (a, b, part) => { const x = hexRgb(a), y = hexRgb(b); return rgbHex(x.map((v, i) => v * part + y[i] * (1 - part))); };   // part = how much of a
+const luminance = h => { const [r, g, b] = hexRgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+function readablePalette(p) {
+  const until = (c, towards, ok) => { let out = c; for (let k = 0.95; !ok(out) && k >= 0; k -= 0.05) out = mixHex(c, towards, k); return out; };
+  const bg = until(p.bg, '#000000', c => luminance(c) <= 0.045);
+  const raised = mixHex(bg, '#ffffff', 0.86);   // the lightest surface text sits on
+  return { bg, glow: until(p.glow, '#000000', c => luminance(c) <= 0.25),
+    accent: until(p.accent, '#ffffff', c => contrast(c, raised) >= 3), text: until(p.text, '#ffffff', c => contrast(c, raised) >= 7) };
+}
+const THEME_VARS = ['--tint', '--tint2', '--accent', '--accent-ink', '--bg', '--panel', '--panel2', '--panel3', '--border', '--text', '--muted', '--dim'];
+function clearTheme() {
+  THEME_VARS.forEach(v => document.documentElement.style.removeProperty(v));
+  document.body.classList.remove('tinted', 'mine'); $('swatches').innerHTML = '';
+}
+function applyPalette() {
+  const p = readablePalette(palette), root = document.documentElement.style;
+  const vars = { '--tint': p.bg, '--tint2': p.glow, '--accent': p.accent, '--accent-ink': contrast(p.accent, '#0b0c10') >= contrast(p.accent, '#ffffff') ? '#0b0c10' : '#ffffff',
+    '--bg': mixHex(p.bg, '#000000', 0.55), '--panel': p.bg, '--panel2': mixHex(p.bg, '#ffffff', 0.94), '--panel3': mixHex(p.bg, '#ffffff', 0.86),
+    '--border': mixHex(p.bg, '#ffffff', 0.85), '--text': p.text, '--muted': mixHex(p.text, p.bg, 0.64), '--dim': mixHex(p.text, p.bg, 0.42) };
+  for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
+  document.body.classList.add('tinted', 'mine');
+}
+
 let themeFor = null;
 async function applyTheme(art) {
   const root = document.documentElement.style;
-  const reset = () => { ['--tint', '--tint2', '--accent', '--accent-ink'].forEach(v => root.removeProperty(v)); document.body.classList.remove('tinted'); $('swatches').innerHTML = ''; };
   themeFor = art;
-  if (!look.tint || !art) return reset();
+  if (look.colours === 'mine') return applyPalette();
+  if (document.body.classList.contains('mine')) clearTheme();
+  if (look.colours !== 'song' || !art) return clearTheme();
   try {
     const t = await extractTheme(art);
-    if (themeFor !== art || !look.tint) return;
+    if (themeFor !== art || look.colours !== 'song') return;
     root.setProperty('--tint', t.tint); root.setProperty('--tint2', t.tint2);
     root.setProperty('--accent', t.accent); root.setProperty('--accent-ink', '#0b0c10');
     document.body.classList.add('tinted');
     $('swatches').innerHTML = [t.accent, t.tint2, t.tint].map(c => `<span style="background:${c}"></span>`).join('');
-  } catch { reset(); }
+  } catch { if (themeFor === art && look.colours === 'song') clearTheme(); }
 }
+if (look.colours === 'mine') applyPalette();   // from the start, with or without a song
 
 // ---------- Visualizer ----------
 // Draws from the audio you're hearing (audio-only mode). YouTube's video player can't be listened

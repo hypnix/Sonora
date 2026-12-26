@@ -6,6 +6,8 @@ let idx = -1;
 let source = null;                       // saved playlist the queue was loaded from: {id, name}
 // Repeat: 'off' | 'all' (loop the queue) | 'one' (loop the current song). Older versions saved true/false.
 let repeat = (r => r === true ? 'all' : ['all', 'one'].includes(r) ? r : 'off')(store.get('repeat', 'off'));
+// Shuffle: 'off' (the list's own order) | 'on' (plain random) | 'smart' (see 14-shuffle.js)
+let shuffleMode = (m => ['on', 'smart'].includes(m) ? m : 'off')(store.get('shuffle', 'off'));
 let recent = store.get('library', []);   // recently loaded Spotify links: [{url, name, image, owner, count}]
 let saved = [];                          // saved playlists (summaries from the server)
 let profile = { playlists: [] };         // the user's Spotify playlists

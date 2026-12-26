@@ -23,6 +23,7 @@ function sortTracks(list, mode) {
 }
 function setSort(mode) {
   sortMode = mode; store.set('playlistSort', mode);
+  if (shuffleMode !== 'off') { shuffleMode = 'off'; store.set('shuffle', 'off'); renderShuffle(); }   // a chosen order replaces shuffle
   queue = queue.slice(0, idx + 1).concat(sortTracks(queue.slice(idx + 1), mode));   // keeps the current song where it is
   animateQueue(); save(); renderQueue(); renderSortBtn();
   queue.slice(idx + 1, idx + 3).forEach(t => resolve(t)); prefetchAudio();
@@ -51,13 +52,15 @@ $('sortMenu').addEventListener('click', e => {
 });
 document.addEventListener('click', e => { if (!e.composedPath().some(n => n.id === 'sortMenu' || n.id === 'sortBtn')) $('sortMenu').hidden = true; });
 
-function enqueue(tracks, replace, keepOrder) {
+// arrange: the shuffle to apply (see shuffler); songs are still numbered in their own order, so shuffle can be turned off
+function enqueue(tracks, replace, keepOrder, arrange) {
   if (replace) { queue = []; idx = -1; showCount = 100; source = null; queueFrom = null; store.set('queueFrom', null); }
   const startAt = queue.length;
   const idle = idx < 0 || idx >= queue.length || queueEnded;
   // New songs get sequence numbers in their original order, then follow your chosen sort.
   const fresh = tracks.map(t => ({ ...t, seq: ++seqN }));
-  queue.push(...(keepOrder ? fresh : sortTracks(fresh, sortMode)));
+  const ordered = keepOrder ? fresh : sortTracks(fresh, sortMode);
+  queue.push(...(arrange ? arrange(ordered, null) : ordered));
   save(); render();
   if (idle) playIndex(startAt);
   else queue.slice(idx + 1, idx + 3).forEach(t => resolve(t));
@@ -70,7 +73,7 @@ async function loadSpotify(url, replace) {
   toast(isYouTube(url) ? 'Loading from YouTube…' : 'Loading playlist…');
   try {
     const pl = await fetchSource(url);
-    enqueue(pl.tracks, replace, isYouTube(url));   // YouTube playlists keep their own order
+    enqueue(pl.tracks, replace, isYouTube(url), replace ? await shuffler() : null);   // YouTube playlists keep their own order
     if (pl.tracks.length > 1) remember(pl);        // single songs don't go in "Recent links"
     if (pl.refreshing) watchPlaylistChanges(url);   // saved copy shown; Spotify is being checked in the background
     toast(`${replace ? 'Playing' : 'Added'} ${songs(pl.tracks.length)} from “${pl.name}”` + (pl.partial ? ' (only the first 100 could load)' : ''));
